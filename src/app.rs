@@ -189,24 +189,6 @@ impl VidPlayerApp {
         self.last_activity = Instant::now();
     }
 
-    /// Fecha o vídeo atual e volta à tela inicial, mantendo o app aberto.
-    fn close_video(&mut self, ctx: &egui::Context) {
-        if self.fullscreen {
-            self.toggle_fullscreen(ctx);
-        }
-        self.session = None;
-        self.texture = None;
-        self.texture_size = [0, 0];
-        self.last_frame_seq = 0;
-        self.seek_preview = None;
-        self.error = None;
-        self.show_stats = false;
-        self.dragging = false;
-        self.controls_visible = true;
-        self.last_activity = Instant::now();
-        ctx.send_viewport_cmd(egui::ViewportCommand::Title(APP_NAME.to_string()));
-    }
-
     /// Agenda um posicionamento para o próximo quadro, dando tempo para o
     /// sistema aplicar comandos pendentes (como sair da tela cheia).
     fn request_layout(&mut self, ctx: &egui::Context, mode: LayoutMode) {
@@ -336,9 +318,8 @@ impl VidPlayerApp {
             return;
         }
         if center_window {
-            // Fecha o vídeo e volta ao centro, mantendo o app aberto.
+            // Volta ao tamanho padrão e centraliza, sem interromper o vídeo.
             self.request_layout(ctx, LayoutMode::Center);
-            self.close_video(ctx);
         }
         if dock_left {
             self.request_layout(ctx, LayoutMode::LeftStrip);
@@ -609,8 +590,7 @@ impl VidPlayerApp {
                 });
             });
 
-        // Acesso às preferências mesmo sem vídeo aberto (por exemplo, depois
-        // de Ctrl+0 fechar a reprodução).
+        // Acesso às preferências e aos créditos sem precisar abrir um vídeo.
         egui::Area::new(Id::unique("welcome_actions"))
             .anchor(Align2::RIGHT_TOP, [-14.0, 10.0])
             .show(ctx, |ui| {

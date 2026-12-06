@@ -18,7 +18,7 @@ Reproduz praticamente qualquer container/codec que o FFmpeg instalado suporte �
 - **Tela cheia**, arrastar e soltar, barra de progresso arrastável, volume, mudo e atalhos de teclado.
 - **Controles que se escondem sozinhos**: aparecem quando o mouse se move e desaparecem após alguns segundos, em janela ou tela cheia.
 - **Instância única**: abrir outro arquivo reaproveita a janela já aberta, em vez de criar uma segunda.
-- **Posicionamento rápido**: `Ctrl+0` volta ao tamanho padrão, centraliza e fecha o vídeo; `Ctrl+1`/`Ctrl+2` encaixam a janela como faixa lateral (20% da largura, altura total) à esquerda/direita.
+- **Posicionamento rápido**: `Ctrl+0` volta ao tamanho padrão e centraliza a janela; `Ctrl+1`/`Ctrl+2` encaixam a janela como faixa lateral (20% da largura, altura total) à esquerda/direita.
 - **Sempre visível (Always on Top)** opcional em Ajustes.
 - **Lembrar tamanho e posição** (opcional em Ajustes): a janela reabre exatamente onde e do tamanho em que foi deixada.
 - **Resolução de decodificação configurável** (4K, 1440p, 1080p, 720p, 480p ou nativa).
@@ -67,7 +67,7 @@ O VidPlayer mantém uma única janela: se você abrir outro arquivo (inclusive p
 | `Home` / `End` | Início / fim |
 | `I` | Estatísticas de A/V |
 | `Ctrl+O` | Abrir arquivo |
-| `Ctrl+0` / `Ctrl+Num0` | Volta ao tamanho padrão, centraliza e fecha o vídeo; o app continua aberto |
+| `Ctrl+0` / `Ctrl+Num0` | Volta ao tamanho padrão e centraliza a janela, sem interromper o vídeo |
 | `Ctrl+1` / `Ctrl+Num1` | Faixa lateral esquerda (20% da largura, altura total da tela) |
 | `Ctrl+2` / `Ctrl+Num2` | Faixa lateral direita (20% da largura, altura total da tela) |
 

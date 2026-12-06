@@ -40,7 +40,15 @@ pub struct VidPlayerApp {
     seek_preview: Option<f64>,
     fullscreen: bool,
     controls_visible: bool,
-    last_activity: Instant,
+    /// Só revela os controles depois de um movimento ou clique do mouse, para
+    /// que eles não apareçam sozinhos assim que o vídeo é aberto.
+    controls_armed: bool,
+    /// Posição de referência do ponteiro em coordenadas de tela, usada para
+    /// medir o deslocamento real do mouse. Comparar posições de tela ignora o
+    /// movimento relativo causado quando a janela se reposiciona.
+    pointer_anchor: Option<Pos2>,
+    /// Retângulo interno da janela no quadro anterior.
+    last_inner_rect: Option<Rect>,
     show_stats: bool,
     show_settings: bool,
     show_about: bool,
@@ -80,7 +88,9 @@ impl VidPlayerApp {
             seek_preview: None,
             fullscreen: false,
             controls_visible: true,
-            last_activity: Instant::now(),
+            controls_armed: false,
+            pointer_anchor: None,
+            last_inner_rect: None,
             show_stats: false,
             show_settings: false,
             show_about: false,
@@ -131,9 +141,12 @@ impl VidPlayerApp {
                 self.error = None;
                 self.seek_preview = None;
                 self.settings.last_dir = path.parent().map(Path::to_path_buf);
-                // Os controles ficam escondidos até o mouse se mover.
+                // Os controles começam ocultos; só aparecem no primeiro
+                // movimento ou clique do mouse sobre o player.
                 self.controls_visible = false;
-                self.last_activity = Instant::now();
+                self.controls_armed = false;
+                // Recomeça a referência de movimento a partir daqui.
+                self.pointer_anchor = None;
                 let name = path
                     .file_name()
                     .map(|name| name.to_string_lossy().to_string())
@@ -191,8 +204,6 @@ impl VidPlayerApp {
     fn toggle_fullscreen(&mut self, ctx: &egui::Context) {
         self.fullscreen = !self.fullscreen;
         ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fullscreen));
-        self.controls_visible = true;
-        self.last_activity = Instant::now();
     }
 
     /// Agenda um posicionamento para o próximo quadro, dando tempo para o
@@ -474,26 +485,46 @@ impl VidPlayerApp {
         self.fitted_window = true;
     }
 
-    fn update_activity(&mut self, ctx: &egui::Context) {
-        let pointer_moved = ctx.input(|input| {
-            input.pointer.delta() != Vec2::ZERO
-                || input.pointer.any_pressed()
-                || input.smooth_scroll_delta != Vec2::ZERO
+    /// Os controles aparecem com o ponteiro sobre o player e somem na hora em
+    /// que o mouse sai. Ao abrir um vídeo eles ficam ocultos até o primeiro
+    /// movimento ou clique, para não surgirem sozinhos.
+    fn update_controls_visibility(&mut self, ctx: &egui::Context) {
+        let (hover_pos, pointer_pressed, inner_rect) = ctx.input(|input| {
+            (
+                input.pointer.hover_pos(),
+                input.pointer.any_pressed(),
+                input.viewport().inner_rect,
+            )
         });
-        if pointer_moved {
-            self.last_activity = Instant::now();
-        }
+        let pointer_over = hover_pos.is_some();
+        // `hover_pos` é relativo à janela; somar o retângulo interno dá a
+        // posição na tela, que não muda quando a janela se reposiciona.
+        let pointer_screen = hover_pos
+            .zip(inner_rect)
+            .map(|(pos, rect)| rect.min + pos.to_vec2());
 
-        let near_controls = ctx
-            .input(|input| input.pointer.hover_pos())
-            .map(|pos| pos.y > ctx.content_rect().bottom() - 120.0)
-            .unwrap_or(false);
-        let idle = self.last_activity.elapsed() >= Duration::from_millis(2500);
-        // Os controles só aparecem com atividade do mouse e se escondem
-        // sozinhos, tanto em janela quanto em tela cheia.
+        // Movimento só conta com a janela parada: enquanto ela se move ou
+        // redimensiona, o Windows manda eventos de cursor com coordenadas
+        // relativas à nova posição, o que pareceria movimento do mouse.
+        let window_stable = inner_rect.is_some() && inner_rect == self.last_inner_rect;
+        if !window_stable || self.pointer_anchor.is_none() {
+            // Nova referência: nada do que aconteceu antes conta como movimento.
+            self.pointer_anchor = pointer_screen;
+        } else if let (Some(anchor), Some(now)) = (self.pointer_anchor, pointer_screen) {
+            // Mais de 2 pontos: ignora tremores e arredondamentos.
+            if (now - anchor).length_sq() > 4.0 {
+                self.controls_armed = true;
+            }
+        }
+        // A janela pode abrir embaixo de um mouse parado: sem movimento (ou
+        // clique) depois de abrir o vídeo, os controles continuam ocultos.
+        if pointer_pressed {
+            self.controls_armed = true;
+        }
+        self.last_inner_rect = inner_rect;
+
         self.controls_visible = !self.settings.auto_hide_controls
-            || !idle
-            || near_controls
+            || (self.controls_armed && pointer_over)
             || self.seek_preview.is_some()
             || self.show_settings
             || self.show_about;
@@ -501,7 +532,9 @@ impl VidPlayerApp {
             // Sem controles, some também o ponteiro sobre o vídeo.
             ctx.set_cursor_icon(egui::CursorIcon::None);
         }
+    }
 
+    fn track_window_geometry(&mut self, ctx: &egui::Context) {
         self.last_window_size = ctx.input(|input| {
             input
                 .viewport()
@@ -1098,7 +1131,8 @@ impl eframe::App for VidPlayerApp {
         self.handle_dropped(&ctx);
         self.handle_keys(&ctx);
         self.poll_session(&ctx);
-        self.update_activity(&ctx);
+        self.update_controls_visibility(&ctx);
+        self.track_window_geometry(&ctx);
         self.apply_pending_layout(&ctx);
         self.draw(ui, &ctx);
         self.schedule_repaint(&ctx);

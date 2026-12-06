@@ -417,9 +417,16 @@ impl VidPlayerApp {
 
     /// Ajusta a janela uma única vez, depois de o sistema informar o tamanho do
     /// monitor: limita à área útil (para não esconder os controles atrás da
-    /// barra de tarefas) e centraliza na tela.
+    /// barra de tarefas) e centraliza na tela. Com "lembrar tamanho e posição",
+    /// a geometria salva é restaurada exatamente como foi fechada.
     fn fit_and_center_window(&mut self, ctx: &egui::Context) {
         if self.fitted_window {
+            return;
+        }
+        if self.settings.remember_window && self.settings.window_pos.is_some() {
+            // Preserva também a faixa lateral (30% x altura total) criada
+            // pelas hotkeys, sem aplicar os limites da janela centralizada.
+            self.fitted_window = true;
             return;
         }
         let (monitor, inner, outer) = ctx.input(|input| {
@@ -446,12 +453,6 @@ impl VidPlayerApp {
         );
         if target.x < inner.width() - 1.0 || target.y < inner.height() - 1.0 {
             ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(target));
-        }
-
-        if self.settings.remember_window && self.settings.window_pos.is_some() {
-            // A posição salva manda; só o tamanho é limitado ao monitor.
-            self.fitted_window = true;
-            return;
         }
 
         // Centraliza usando o tamanho externo já ajustado, descontando a
@@ -1108,7 +1109,9 @@ impl Drop for VidPlayerApp {
         // da janela; salvar esse valor faria o app abrir quase maximizado.
         if !self.window_maximized && !self.window_minimized && !self.fullscreen {
             if let Some([width, height]) = self.last_window_size {
-                if width >= 640.0 && height >= 360.0 {
+                // Com "lembrar tamanho e posição", salva também a faixa lateral
+                // (que fica abaixo do mínimo de 640 usado na janela centralizada).
+                if self.settings.remember_window || (width >= 640.0 && height >= 360.0) {
                     self.settings.window_size = Some([width, height]);
                 }
             }

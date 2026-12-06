@@ -20,7 +20,7 @@ Reproduz praticamente qualquer container/codec que o FFmpeg instalado suporte �
 - **Instância única**: abrir outro arquivo reaproveita a janela já aberta, em vez de criar uma segunda.
 - **Posicionamento rápido**: `Ctrl+0` volta ao tamanho padrão e centraliza a janela; `Ctrl+1`/`Ctrl+2` encaixam a janela como faixa lateral (30% da largura, altura total) à esquerda/direita.
 - **Sempre visível (Always on Top)** opcional em Ajustes.
-- **Lembrar tamanho e posição** (opcional em Ajustes): a janela reabre exatamente onde e do tamanho em que foi deixada.
+- **Lembrar tamanho e posição** (opcional em Ajustes): a janela reabre exatamente onde e do tamanho em que foi deixada, inclusive no modo de faixa lateral das hotkeys.
 - **Resolução de decodificação configurável** (4K, 1440p, 1080p, 720p, 480p ou nativa).
 - **Estatísticas em tempo real** (tecla `I`): quadros, descartados, fila, buffer, underruns e drift.
 - Tema escuro, janela centralizada na tela e ajustada ao monitor, sem janela de console, e preferências persistentes.
@@ -121,7 +121,7 @@ Os testes de integração geram MP4/H.264, MKV, WebM/VP9, AVI/MPEG-4 e MOV/PCM e
 - Legendas ainda não são renderizadas.
 - Não há playlist/fila de reprodução nesta versão.
 - A decodificação depende do FFmpeg externo; a aceleração por hardware varia conforme driver/codec e cai para software automaticamente.
-- A janela é ajustada ao monitor na primeira execução e abre centralizada; com “Lembrar tamanho e posição” ativo em Ajustes, reabre no lugar e tamanho salvos.
+- A janela é ajustada ao monitor na primeira execução e abre centralizada; com “Lembrar tamanho e posição” ativo em Ajustes, reabre no lugar e tamanho salvos (se o layout dos monitores mudar, a posição salva pode ficar fora da tela).
 - Os atalhos `Ctrl+1`/`Ctrl+2` usam o monitor principal como referência; em configurações com vários monitores, a faixa lateral pode aparecer no monitor principal.
 
 ## Licença

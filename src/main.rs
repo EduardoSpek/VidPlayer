@@ -79,9 +79,15 @@ fn run_gui(startup: Option<PathBuf>) -> eframe::Result<()> {
     let size = settings.window_size.unwrap_or([1280.0, 720.0]);
     let mut viewport = egui::ViewportBuilder::default()
         .with_inner_size(size)
-        .with_min_inner_size([640.0, 360.0])
+        // Permite o modo lateral (20% da tela) em monitores pequenos.
+        .with_min_inner_size([200.0, 150.0])
         .with_icon(make_icon())
-        .with_title(vidplayer::APP_NAME);
+        .with_title(vidplayer::APP_NAME)
+        .with_window_level(if settings.always_on_top {
+            egui::WindowLevel::AlwaysOnTop
+        } else {
+            egui::WindowLevel::Normal
+        });
     // Com "lembrar tamanho e posição" ativo, a janela reabre no mesmo lugar.
     if settings.remember_window {
         if let Some(position) = settings.window_pos {

@@ -18,6 +18,17 @@ use vidplayer::{APP_NAME, AUTHOR, INSTAGRAM_HANDLE, INSTAGRAM_URL, VERSION};
 use crate::instance;
 use crate::theme;
 
+/// Posicionamentos rápidos acionados por Ctrl+0/1/2.
+#[derive(Clone, Copy)]
+enum LayoutMode {
+    /// Centraliza a janela mantendo o tamanho atual.
+    Center,
+    /// Faixa vertical na borda esquerda (20% da largura, altura total).
+    LeftStrip,
+    /// Faixa vertical na borda direita (20% da largura, altura total).
+    RightStrip,
+}
+
 pub struct VidPlayerApp {
     settings: Settings,
     session: Option<PlayerSession>,
@@ -39,6 +50,7 @@ pub struct VidPlayerApp {
     window_minimized: bool,
     fitted_window: bool,
     last_request_poll: Instant,
+    pending_layout: Option<(LayoutMode, u8)>,
 }
 
 impl VidPlayerApp {
@@ -48,6 +60,10 @@ impl VidPlayerApp {
         startup: Option<PathBuf>,
     ) -> Self {
         theme::apply(&cc.egui_ctx);
+        // Ctrl+0 é usado para centralizar/fechar o vídeo; o zoom por teclado do
+        // egui também consome Ctrl+0 antes da UI, então ele é desativado.
+        cc.egui_ctx
+            .options_mut(|options| options.zoom_with_keyboard = false);
         let mut app = Self {
             settings,
             session: None,
@@ -69,6 +85,7 @@ impl VidPlayerApp {
             window_minimized: false,
             fitted_window: false,
             last_request_poll: Instant::now(),
+            pending_layout: None,
         };
         if let Some(path) = startup {
             app.open_path(&cc.egui_ctx, path);
@@ -172,6 +189,103 @@ impl VidPlayerApp {
         self.last_activity = Instant::now();
     }
 
+    /// Fecha o vídeo atual e volta à tela inicial, mantendo o app aberto.
+    fn close_video(&mut self, ctx: &egui::Context) {
+        if self.fullscreen {
+            self.toggle_fullscreen(ctx);
+        }
+        self.session = None;
+        self.texture = None;
+        self.texture_size = [0, 0];
+        self.last_frame_seq = 0;
+        self.seek_preview = None;
+        self.error = None;
+        self.show_stats = false;
+        self.dragging = false;
+        self.controls_visible = true;
+        self.last_activity = Instant::now();
+        ctx.send_viewport_cmd(egui::ViewportCommand::Title(APP_NAME.to_string()));
+    }
+
+    /// Agenda um posicionamento para o próximo quadro, dando tempo para o
+    /// sistema aplicar comandos pendentes (como sair da tela cheia).
+    fn request_layout(&mut self, ctx: &egui::Context, mode: LayoutMode) {
+        let was_fullscreen = self.fullscreen;
+        if was_fullscreen {
+            self.toggle_fullscreen(ctx);
+        }
+        self.pending_layout = Some((mode, if was_fullscreen { 2 } else { 1 }));
+    }
+
+    fn apply_pending_layout(&mut self, ctx: &egui::Context) {
+        let Some((mode, delay)) = self.pending_layout else {
+            return;
+        };
+        if delay > 0 {
+            self.pending_layout = Some((mode, delay - 1));
+            return;
+        }
+        if ctx
+            .input(|input| input.viewport().fullscreen)
+            .unwrap_or(false)
+        {
+            return;
+        }
+        if self.apply_layout(ctx, mode) {
+            self.pending_layout = None;
+        }
+    }
+
+    /// Aplica o layout; retorna `false` quando o sistema ainda não informou a
+    /// geometria da janela (o pedido é tentado novamente no quadro seguinte).
+    fn apply_layout(&mut self, ctx: &egui::Context, mode: LayoutMode) -> bool {
+        let (monitor, inner, outer) = ctx.input(|input| {
+            let viewport = input.viewport();
+            (
+                viewport.monitor_size,
+                viewport.inner_rect,
+                viewport.outer_rect,
+            )
+        });
+        let (Some(monitor), Some(inner), Some(outer)) = (monitor, inner, outer) else {
+            return false;
+        };
+
+        let decoration = Vec2::new(
+            (outer.width() - inner.width()).max(0.0),
+            (outer.height() - inner.height()).max(0.0),
+        );
+
+        match mode {
+            LayoutMode::Center => {
+                // Centraliza mantendo o tamanho atual, na área útil da tela.
+                let outer_size = inner.size() + decoration;
+                let area = Vec2::new(monitor.x, (monitor.y - 72.0).max(360.0));
+                let position = Pos2::new(
+                    ((area.x - outer_size.x) * 0.5).max(0.0),
+                    ((area.y - outer_size.y) * 0.5).max(0.0),
+                );
+                ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(position));
+            }
+            LayoutMode::LeftStrip | LayoutMode::RightStrip => {
+                // Faixa vertical: 20% da largura do monitor e altura total.
+                let outer_width = (monitor.x * 0.20).max(200.0);
+                let inner_target = Vec2::new(
+                    (outer_width - decoration.x).max(200.0),
+                    (monitor.y - decoration.y).max(150.0),
+                );
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(inner_target));
+                let x = match mode {
+                    LayoutMode::RightStrip => (monitor.x - outer_width).max(0.0),
+                    _ => 0.0,
+                };
+                ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(Pos2::new(x, 0.0)));
+            }
+        }
+
+        true
+    }
+
     fn handle_dropped(&mut self, ctx: &egui::Context) {
         let files = ctx.input(|input| input.raw.dropped_files.clone());
         self.dragging = ctx.input(|input| !input.raw.hovered_files.is_empty());
@@ -204,11 +318,28 @@ impl VidPlayerApp {
         // `consume_key` compara os modificadores do próprio evento: um Ctrl+O
         // rápido pode soltar o Ctrl antes do fim do quadro.
         let open = ctx.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, egui::Key::O));
+        let center_window =
+            ctx.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, egui::Key::Num0));
+        let dock_left =
+            ctx.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, egui::Key::Num1));
+        let dock_right =
+            ctx.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, egui::Key::Num2));
         let shift = ctx.input(|input| input.modifiers.shift);
 
         if open {
             self.open_dialog(ctx);
             return;
+        }
+        if center_window {
+            // Fecha o vídeo e volta ao centro, mantendo o app aberto.
+            self.request_layout(ctx, LayoutMode::Center);
+            self.close_video(ctx);
+        }
+        if dock_left {
+            self.request_layout(ctx, LayoutMode::LeftStrip);
+        }
+        if dock_right {
+            self.request_layout(ctx, LayoutMode::RightStrip);
         }
         if self.show_settings || self.show_about {
             if escape {
@@ -470,6 +601,21 @@ impl VidPlayerApp {
                     );
                     ui.label(RichText::new("·").color(theme::MUTED));
                     ui.hyperlink_to(RichText::new(INSTAGRAM_HANDLE).size(12.0), INSTAGRAM_URL);
+                });
+            });
+
+        // Acesso às preferências mesmo sem vídeo aberto (por exemplo, depois
+        // de Ctrl+0 fechar a reprodução).
+        egui::Area::new(Id::unique("welcome_actions"))
+            .anchor(Align2::RIGHT_TOP, [-14.0, 10.0])
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    if ui.button("Ajustes").clicked() {
+                        self.show_settings = true;
+                    }
+                    if ui.button("Sobre").clicked() {
+                        self.show_about = true;
+                    }
                 });
             });
 
@@ -767,6 +913,7 @@ impl VidPlayerApp {
         let mut max_height = self.settings.max_height;
         let mut hardware = self.settings.hardware;
         let mut auto_hide = self.settings.auto_hide_controls;
+        let mut always_on_top = self.settings.always_on_top;
         let mut remember_window = self.settings.remember_window;
 
         egui::Window::new("Ajustes")
@@ -814,6 +961,10 @@ impl VidPlayerApp {
                     .size(11.5)
                     .color(theme::MUTED),
                 );
+                ui.checkbox(
+                    &mut always_on_top,
+                    "Manter janela sempre visível (Always on Top)",
+                );
                 ui.separator();
                 ui.label(
                     RichText::new(
@@ -834,6 +985,14 @@ impl VidPlayerApp {
             }
         }
         self.settings.auto_hide_controls = auto_hide;
+        if always_on_top != self.settings.always_on_top {
+            self.settings.always_on_top = always_on_top;
+            ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(if always_on_top {
+                egui::WindowLevel::AlwaysOnTop
+            } else {
+                egui::WindowLevel::Normal
+            }));
+        }
         if remember_window && !self.settings.remember_window {
             // Ativar já registra a posição atual, sem esperar o fechamento.
             self.settings.window_pos = self.last_window_pos;
@@ -948,6 +1107,7 @@ impl eframe::App for VidPlayerApp {
         self.handle_keys(&ctx);
         self.poll_session(&ctx);
         self.update_activity(&ctx);
+        self.apply_pending_layout(&ctx);
         self.draw(ui, &ctx);
         self.schedule_repaint(&ctx);
     }

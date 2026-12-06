@@ -16,6 +16,8 @@ pub struct Settings {
     pub max_height: u32,
     pub hardware: bool,
     pub auto_hide_controls: bool,
+    /// Mantém a janela acima das demais (Always on Top).
+    pub always_on_top: bool,
     /// Restaura tamanho e posição da janela na próxima abertura.
     pub remember_window: bool,
     pub window_pos: Option<[f32; 2]>,
@@ -31,6 +33,7 @@ impl Default for Settings {
             max_height: 1080,
             hardware: true,
             auto_hide_controls: true,
+            always_on_top: false,
             remember_window: false,
             window_pos: None,
             last_dir: None,

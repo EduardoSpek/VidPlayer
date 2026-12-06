@@ -49,7 +49,7 @@ O script gera `dist\VidPlayer.exe`.
 vidplayer.exe "C:\Videos\meu-video.mkv"
 ```
 
-Ou abra o app e use **Abrir** / arraste um arquivo para a janela.
+Ou abra o app e use **Abrir** / arraste um arquivo para a janela. **Ajustes** e **Sobre** também ficam disponíveis na tela inicial, no canto superior direito.
 
 O VidPlayer mantém uma única janela: se você abrir outro arquivo (inclusive pelo atalho ou por `vidplayer.exe "video.mkv"`) enquanto ele já estiver rodando, o vídeo é aberto na janela existente, que vem para frente. Executar sem arquivo apenas traz a janela para frente.
 
@@ -122,6 +122,7 @@ Os testes de integração geram MP4/H.264, MKV, WebM/VP9, AVI/MPEG-4 e MOV/PCM e
 - Não há playlist/fila de reprodução nesta versão.
 - A decodificação depende do FFmpeg externo; a aceleração por hardware varia conforme driver/codec e cai para software automaticamente.
 - A janela é ajustada ao monitor na primeira execução e abre centralizada; com “Lembrar tamanho e posição” ativo em Ajustes, reabre no lugar e tamanho salvos.
+- Os atalhos `Ctrl+1`/`Ctrl+2` usam o monitor principal como referência; em configurações com vários monitores, a faixa lateral pode aparecer no monitor principal.
 
 ## Licença
 

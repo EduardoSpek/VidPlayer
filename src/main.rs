@@ -83,7 +83,7 @@ fn run_gui(startup: Option<PathBuf>) -> eframe::Result<()> {
         .with_inner_size(size)
         // Permite o modo lateral (30% da tela) em monitores pequenos.
         .with_min_inner_size([200.0, 150.0])
-        .with_icon(make_icon())
+        .with_icon(vidplayer::icon::window_icon())
         .with_title(vidplayer::APP_NAME)
         .with_window_level(if settings.always_on_top {
             egui::WindowLevel::AlwaysOnTop
@@ -105,24 +105,6 @@ fn run_gui(startup: Option<PathBuf>) -> eframe::Result<()> {
         options,
         Box::new(move |cc| Ok(Box::new(app::VidPlayerApp::new(cc, settings, startup)))),
     )
-}
-
-/// Ícone da janela/taskbar: pixels RGBA gerados de `icon/icon_vidplayer.png`
-/// por `icon/build-icon.ps1` e embutidos no binário.
-const ICON_SIZE: u32 = 256;
-const ICON_RGBA: &[u8] = include_bytes!("../icon/icon_vidplayer_256.rgba");
-
-fn make_icon() -> egui::IconData {
-    debug_assert_eq!(
-        ICON_RGBA.len(),
-        (ICON_SIZE * ICON_SIZE * 4) as usize,
-        "icone embutido com tamanho inesperado"
-    );
-    egui::IconData {
-        rgba: ICON_RGBA.to_vec(),
-        width: ICON_SIZE,
-        height: ICON_SIZE,
-    }
 }
 
 fn run_diagnose(path: &Path, seconds: f64) -> i32 {

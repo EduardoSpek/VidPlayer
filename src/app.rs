@@ -32,6 +32,7 @@ enum LayoutMode {
 pub struct VidPlayerApp {
     settings: Settings,
     session: Option<PlayerSession>,
+    logo: egui::TextureHandle,
     texture: Option<egui::TextureHandle>,
     texture_size: [usize; 2],
     last_frame_seq: u64,
@@ -67,6 +68,11 @@ impl VidPlayerApp {
         let mut app = Self {
             settings,
             session: None,
+            logo: cc.egui_ctx.load_texture(
+                "vidplayer-logo",
+                vidplayer::icon::logo_color_image(),
+                egui::TextureOptions::LINEAR,
+            ),
             texture: None,
             texture_size: [0, 0],
             last_frame_seq: 0,
@@ -543,7 +549,7 @@ impl VidPlayerApp {
             .anchor(Align2::CENTER_CENTER, [0.0, -20.0])
             .show(ctx, |ui| {
                 ui.vertical_centered(|ui| {
-                    draw_logo(ui, 86.0);
+                    draw_logo(ui, 86.0, &self.logo);
                     ui.add_space(16.0);
                     ui.label(RichText::new(APP_NAME).size(34.0).strong());
                     ui.add_space(2.0);
@@ -861,7 +867,7 @@ impl VidPlayerApp {
             .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    draw_logo(ui, 54.0);
+                    draw_logo(ui, 54.0, &self.logo);
                     ui.vertical(|ui| {
                         ui.heading(APP_NAME);
                         ui.label(
@@ -1312,31 +1318,15 @@ fn fit_rect(container: Rect, aspect: f32) -> Rect {
     Rect::from_center_size(container.center(), Vec2::new(width, height))
 }
 
-fn draw_logo(ui: &mut egui::Ui, size: f32) {
+/// Desenha a arte do ícone (`icon/icon_vidplayer.png`) como logo da interface.
+fn draw_logo(ui: &mut egui::Ui, size: f32, logo: &egui::TextureHandle) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-    let painter = ui.painter();
-    painter.rect_filled(
+    ui.painter().image(
+        logo.id(),
         rect,
-        CornerRadius::same((size * 0.24) as u8),
-        theme::SURFACE_HI,
+        Rect::from_min_size(Pos2::ZERO, Vec2::splat(1.0)),
+        Color32::WHITE,
     );
-    painter.rect_stroke(
-        rect,
-        CornerRadius::same((size * 0.24) as u8),
-        Stroke::new(1.0, Color32::from_rgb(48, 56, 70)),
-        egui::StrokeKind::Inside,
-    );
-    let center = rect.center();
-    let scale = size * 0.26;
-    painter.add(egui::Shape::convex_polygon(
-        vec![
-            center + Vec2::new(-scale * 0.55, -scale),
-            center + Vec2::new(-scale * 0.55, scale),
-            center + Vec2::new(scale * 1.05, 0.0),
-        ],
-        theme::ACCENT,
-        Stroke::NONE,
-    ));
 }
 
 fn draw_audio_art(ui: &mut egui::Ui, rect: Rect) {

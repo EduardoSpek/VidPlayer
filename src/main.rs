@@ -81,7 +81,7 @@ fn run_gui(startup: Option<PathBuf>) -> eframe::Result<()> {
         .unwrap_or(vidplayer::DEFAULT_WINDOW_SIZE);
     let mut viewport = egui::ViewportBuilder::default()
         .with_inner_size(size)
-        // Permite o modo lateral (20% da tela) em monitores pequenos.
+        // Permite o modo lateral (30% da tela) em monitores pequenos.
         .with_min_inner_size([200.0, 150.0])
         .with_icon(make_icon())
         .with_title(vidplayer::APP_NAME)

@@ -23,9 +23,9 @@ use crate::theme;
 enum LayoutMode {
     /// Volta ao tamanho padrão do app e centraliza na tela.
     Center,
-    /// Faixa vertical na borda esquerda (20% da largura, altura total).
+    /// Faixa vertical na borda esquerda (30% da largura, altura total).
     LeftStrip,
-    /// Faixa vertical na borda direita (20% da largura, altura total).
+    /// Faixa vertical na borda direita (30% da largura, altura total).
     RightStrip,
 }
 
@@ -255,8 +255,8 @@ impl VidPlayerApp {
                 ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(position));
             }
             LayoutMode::LeftStrip | LayoutMode::RightStrip => {
-                // Faixa vertical: 20% da largura do monitor e altura total.
-                let outer_width = (monitor.x * 0.20).max(200.0);
+                // Faixa vertical: 30% da largura do monitor e altura total.
+                let outer_width = (monitor.x * 0.30).max(200.0);
                 let inner_target = Vec2::new(
                     (outer_width - decoration.x).max(200.0),
                     (monitor.y - decoration.y).max(150.0),

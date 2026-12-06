@@ -1,0 +1,121 @@
+# VidPlayer
+
+Player de vídeos **leve** para Windows, feito em **Rust**, com decodificação via **FFmpeg**, saída de áudio **WASAPI** e interface **egui/eframe**.
+
+Reproduz praticamente qualquer container/codec que o FFmpeg instalado suporte — MP4, MKV, WebM, AVI, MOV, MPEG-TS, FLV, WMV, GIF e arquivos apenas de áudio.
+
+**Desenvolvido por Eduardo Spek** · [@eduardospek](https://www.instagram.com/eduardospek)
+
+---
+
+## Recursos
+
+- **Qualquer formato** que o FFmpeg suportar (H.264, HEVC, AV1, VP9, MPEG-2/4, AAC, Opus, FLAC, MP3, PCM…).
+- **Sincronização A/V real**: o áudio WASAPI é o relógio mestre; o vídeo é exibido pelo PTS, sem drift acumulado.
+- **Aceleração por hardware automática** (`d3d11va`/`dxva2` quando disponível) com retry transparente em software.
+- **Filas limitadas e backpressure**: o FFmpeg para de decodificar quando a UI está ocupada; memória previsível.
+- **Descarte inteligente de quadros atrasados**, mantendo o vídeo no tempo do áudio após engasgos.
+- **Tela cheia**, arrastar e soltar, barra de progresso arrastável, volume, mudo e atalhos de teclado.
+- **Controles que se escondem sozinhos**: aparecem quando o mouse se move e desaparecem após alguns segundos, em janela ou tela cheia.
+- **Instância única**: abrir outro arquivo reaproveita a janela já aberta, em vez de criar uma segunda.
+- **Lembrar tamanho e posição** (opcional em Ajustes): a janela reabre exatamente onde e do tamanho em que foi deixada.
+- **Resolução de decodificação configurável** (4K, 1440p, 1080p, 720p, 480p ou nativa).
+- **Estatísticas em tempo real** (tecla `I`): quadros, descartados, fila, buffer, underruns e drift.
+- Tema escuro, janela centralizada na tela e ajustada ao monitor, sem janela de console, e preferências persistentes.
+- **Modo de diagnóstico headless** (`--diagnose`) para validar arquivos e medir A/V.
+
+## Requisitos
+
+- Windows 10 ou 11 (x64).
+- [`FFmpeg`](https://ffmpeg.org/) disponível no `PATH` **ou** `ffmpeg.exe`/`ffprobe.exe` ao lado do `VidPlayer.exe`.
+  - O VidPlayer não redistribui o FFmpeg. Formatos suportados = formatos do FFmpeg instalado.
+- Para compilar: Rust estável (edition 2021).
+
+## Compilando
+
+```powershell
+cargo build --release
+# ou
+.\build.ps1
+```
+
+O script gera `dist\VidPlayer.exe`.
+
+## Como usar
+
+```powershell
+vidplayer.exe "C:\Videos\meu-video.mkv"
+```
+
+Ou abra o app e use **Abrir** / arraste um arquivo para a janela.
+
+O VidPlayer mantém uma única janela: se você abrir outro arquivo (inclusive pelo atalho ou por `vidplayer.exe "video.mkv"`) enquanto ele já estiver rodando, o vídeo é aberto na janela existente, que vem para frente. Executar sem arquivo apenas traz a janela para frente.
+
+### Atalhos
+
+| Tecla | Ação |
+| --- | --- |
+| `Espaço` | Reproduzir / pausar |
+| `←` / `→` | Voltar / avançar 5 s |
+| `Shift+←` / `Shift+→` | Voltar / avançar 30 s |
+| `↑` / `↓` | Volume |
+| `M` | Mudo |
+| `F` ou `Enter` | Tela cheia |
+| `Esc` | Sair da tela cheia / fechar diálogos |
+| `Home` / `End` | Início / fim |
+| `I` | Estatísticas de A/V |
+| `Ctrl+O` | Abrir arquivo |
+
+Clique no vídeo para reproduzir/pausar; duplo clique alterna a tela cheia. Mova o mouse para mostrar os controles — eles se escondem sozinhos depois de alguns segundos. Ao abrir um vídeo, a janela vem para frente mesmo que estivesse atrás de outras ou minimizada.
+
+## Diagnóstico
+
+```powershell
+vidplayer.exe --diagnose "C:\Videos\meu-video.mkv" 5
+```
+
+O modo headless abre o arquivo, reproduz por N segundos e imprime metadados, quadros decodificados, descartados, buffer, underruns e drift. Retorna código de erro se nada for decodificado. Para salvar a saída em arquivo: `vidplayer.exe --diagnose "C:\Videos\meu-video.mkv" 5 > diagnostico.txt`.
+
+## Arquitetura
+
+| Módulo | Responsabilidade |
+| --- | --- |
+| `engine::probe` | Metadados via `ffprobe` (duração, dimensões, rotação, fps, áudio). |
+| `engine::video` | Processo FFmpeg → RGBA, fila limitada, PTS determinístico, retry sem hardware. |
+| `engine::audio` | FFmpeg → PCM f32, ring buffer, saída WASAPI e relógio mestre. |
+| `engine::clock` | Tempo de mídia baseado no áudio (ou monotônico sem áudio). |
+| `engine::sync` | Política de seleção/descarte de quadros por PTS. |
+| `engine::session` | Orquestra abertura, play/pause, seek, buffering e fim. |
+| `app` / `theme` | Interface egui, atalhos, tela cheia, ajustes e créditos. |
+
+### Sincronização A/V
+
+1. O FFmpeg decodifica o áudio na taxa/canais do dispositivo e o vídeo em RGBA na resolução escolhida.
+2. O áudio entra num ring buffer de 2 s; a reprodução só começa com 300 ms pré-bufferizados.
+3. O tempo de mídia é `base + quadros_consumidos / taxa` — o dispositivo WASAPI dita o ritmo.
+4. O vídeo exibe o quadro mais recente cujo PTS já chegou; quadros atrasados mais de 120 ms são descartados.
+5. Um seek reinicia os dois decodificadores na mesma posição e reancora o relógio.
+
+## Testes
+
+```powershell
+cargo test                 # unitários + integração (gera mídia real com FFmpeg)
+cargo test -- --ignored    # teste de saída WASAPI (requer dispositivo de áudio)
+```
+
+Os testes de integração geram MP4/H.264, MKV, WebM/VP9, AVI/MPEG-4 e MOV/PCM em diretório temporário, validam metadados, decodificação, PTS monotônico e seek.
+
+## Preferências
+
+`%APPDATA%\VidPlayer\settings.json` (UTF-8 sem BOM): volume, mudo, resolução máxima, aceleração por hardware, ocultação automática dos controles, lembrar tamanho/posição, último diretório e tamanho/posição da janela.
+
+## Limitações conhecidas
+
+- Legendas ainda não são renderizadas.
+- Não há playlist/fila de reprodução nesta versão.
+- A decodificação depende do FFmpeg externo; a aceleração por hardware varia conforme driver/codec e cai para software automaticamente.
+- A janela é ajustada ao monitor na primeira execução e abre centralizada; com “Lembrar tamanho e posição” ativo em Ajustes, reabre no lugar e tamanho salvos.
+
+## Licença
+
+MIT. Consulte [LICENSE](LICENSE).

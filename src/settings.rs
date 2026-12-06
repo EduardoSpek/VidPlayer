@@ -1,0 +1,146 @@
+//! Preferências persistentes em `%APPDATA%\VidPlayer\settings.json`.
+//!
+//! O arquivo é gravado sempre em UTF-8 sem BOM. A leitura tolera um BOM
+//! eventualmente deixado por editores externos, mas nunca o produz.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub volume: f32,
+    pub muted: bool,
+    /// Altura máxima de decodificação; 0 = resolução nativa.
+    pub max_height: u32,
+    pub hardware: bool,
+    pub auto_hide_controls: bool,
+    /// Restaura tamanho e posição da janela na próxima abertura.
+    pub remember_window: bool,
+    pub window_pos: Option<[f32; 2]>,
+    pub last_dir: Option<PathBuf>,
+    pub window_size: Option<[f32; 2]>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            volume: 1.0,
+            muted: false,
+            max_height: 1080,
+            hardware: true,
+            auto_hide_controls: true,
+            remember_window: false,
+            window_pos: None,
+            last_dir: None,
+            window_size: Some([1100.0, 620.0]),
+        }
+    }
+}
+
+impl Settings {
+    pub fn path() -> Option<PathBuf> {
+        std::env::var_os("APPDATA")
+            .map(|dir| PathBuf::from(dir).join("VidPlayer").join("settings.json"))
+    }
+
+    pub fn load() -> Self {
+        let Some(path) = Self::path() else {
+            return Self::default();
+        };
+        let Ok(bytes) = std::fs::read(&path) else {
+            return Self::default();
+        };
+        // Tolerar BOM na leitura; nunca gravá-lo.
+        let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes);
+        serde_json::from_slice(bytes).unwrap_or_default()
+    }
+
+    pub fn save(&self) {
+        let Some(path) = Self::path() else {
+            return;
+        };
+        let Some(parent) = path.parent() else {
+            return;
+        };
+        if std::fs::create_dir_all(parent).is_err() {
+            return;
+        }
+        let Ok(json) = serde_json::to_string_pretty(self) else {
+            return;
+        };
+        let _ = std::fs::write(path, json);
+    }
+
+    pub fn save_to(&self, path: &Path) -> std::io::Result<()> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let json = serde_json::to_string_pretty(self)
+            .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
+        std::fs::write(path, json)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trip_preserves_accents_and_values() {
+        let settings = Settings {
+            last_dir: Some(PathBuf::from(r"C:\Vídeos\Transmissão")),
+            volume: 0.42,
+            max_height: 720,
+            ..Default::default()
+        };
+
+        let dir = std::env::temp_dir().join(format!(
+            "vidplayer_settings_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let path = dir.join("settings.json");
+        settings.save_to(&path).unwrap();
+
+        let bytes = std::fs::read(&path).unwrap();
+        assert_ne!(&bytes[..3], &[0xEF, 0xBB, 0xBF]);
+        let text = String::from_utf8(bytes).unwrap();
+        assert!(text.contains("Transmissão"));
+
+        let loaded: Settings = serde_json::from_str(&text).unwrap();
+        assert_eq!(loaded.max_height, 720);
+        assert!((loaded.volume - 0.42).abs() < 1e-6);
+        assert!(loaded.last_dir.unwrap().ends_with("Transmissão"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn tolerates_bom_on_read() {
+        let dir = std::env::temp_dir().join(format!(
+            "vidplayer_bom_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let mut bytes = vec![0xEF, 0xBB, 0xBF];
+        bytes.extend_from_slice(br#"{"volume":0.5}"#);
+        std::fs::write(&path, &bytes).unwrap();
+
+        let bytes = std::fs::read(&path).unwrap();
+        let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes);
+        let loaded: Settings = serde_json::from_slice(bytes).unwrap();
+        assert!((loaded.volume - 0.5).abs() < 1e-6);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

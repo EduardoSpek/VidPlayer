@@ -1,0 +1,1288 @@
+//! Interface do VidPlayer (egui/eframe).
+//!
+//! A UI não conhece FFmpeg nem WASAPI: consome [`PlayerSession`] e desenha o
+//! quadro mais recente. Controles flutuam sobre o vídeo, então a área de
+//! imagem não muda de tamanho quando a barra aparece em tela cheia.
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use eframe::egui::{
+    self, Align, Align2, Color32, CornerRadius, FontId, Id, Layout, Margin, Pos2, Rect, RichText,
+    Sense, Stroke, Vec2,
+};
+use vidplayer::engine::{OpenOptions, PlaybackState, PlayerSession};
+use vidplayer::settings::Settings;
+use vidplayer::{APP_NAME, AUTHOR, INSTAGRAM_HANDLE, INSTAGRAM_URL, VERSION};
+
+use crate::instance;
+use crate::theme;
+
+pub struct VidPlayerApp {
+    settings: Settings,
+    session: Option<PlayerSession>,
+    texture: Option<egui::TextureHandle>,
+    texture_size: [usize; 2],
+    last_frame_seq: u64,
+    error: Option<String>,
+    seek_preview: Option<f64>,
+    fullscreen: bool,
+    controls_visible: bool,
+    last_activity: Instant,
+    show_stats: bool,
+    show_settings: bool,
+    show_about: bool,
+    dragging: bool,
+    last_window_size: Option<[f32; 2]>,
+    last_window_pos: Option<[f32; 2]>,
+    window_maximized: bool,
+    window_minimized: bool,
+    fitted_window: bool,
+    last_request_poll: Instant,
+}
+
+impl VidPlayerApp {
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        settings: Settings,
+        startup: Option<PathBuf>,
+    ) -> Self {
+        theme::apply(&cc.egui_ctx);
+        let mut app = Self {
+            settings,
+            session: None,
+            texture: None,
+            texture_size: [0, 0],
+            last_frame_seq: 0,
+            error: None,
+            seek_preview: None,
+            fullscreen: false,
+            controls_visible: true,
+            last_activity: Instant::now(),
+            show_stats: false,
+            show_settings: false,
+            show_about: false,
+            dragging: false,
+            last_window_size: None,
+            last_window_pos: None,
+            window_maximized: false,
+            window_minimized: false,
+            fitted_window: false,
+            last_request_poll: Instant::now(),
+        };
+        if let Some(path) = startup {
+            app.open_path(&cc.egui_ctx, path);
+        }
+        app
+    }
+
+    /// Traz a janela para frente ao abrir um vídeo, mesmo que esteja
+    /// minimizada, oculta ou atrás de outras janelas.
+    fn reveal_window(&self, ctx: &egui::Context) {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+        // `Minimized(false)` restaura a janela; só enviar quando necessário
+        // para não desfazer uma janela maximizada.
+        let minimized = ctx
+            .input(|input| input.viewport().minimized)
+            .unwrap_or(false);
+        if minimized {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+    }
+
+    fn open_path(&mut self, ctx: &egui::Context, path: PathBuf) {
+        let options = OpenOptions {
+            max_height: self.settings.max_height,
+            hardware: self.settings.hardware,
+            volume: self.settings.volume,
+            muted: self.settings.muted,
+            autoplay: true,
+        };
+        match PlayerSession::open(&path, options) {
+            Ok(session) => {
+                self.session = Some(session);
+                self.texture = None;
+                self.texture_size = [0, 0];
+                self.last_frame_seq = 0;
+                self.error = None;
+                self.seek_preview = None;
+                self.settings.last_dir = path.parent().map(Path::to_path_buf);
+                // Os controles ficam escondidos até o mouse se mover.
+                self.controls_visible = false;
+                self.last_activity = Instant::now();
+                let name = path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().to_string())
+                    .unwrap_or_else(|| APP_NAME.to_string());
+                ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!("{name} — {APP_NAME}")));
+                self.reveal_window(ctx);
+            }
+            Err(err) => {
+                self.error = Some(err.to_string());
+                self.reveal_window(ctx);
+            }
+        }
+    }
+
+    /// Consome pedidos deixados por uma segunda execução do app: abre o
+    /// arquivo nela ou apenas traz a janela existente para frente.
+    fn poll_open_request(&mut self, ctx: &egui::Context) {
+        if self.last_request_poll.elapsed() < Duration::from_millis(250) {
+            return;
+        }
+        self.last_request_poll = Instant::now();
+        match instance::take_request() {
+            Some(instance::OpenRequest::File(path)) => self.open_path(ctx, path),
+            Some(instance::OpenRequest::Reveal) => self.reveal_window(ctx),
+            None => {}
+        }
+    }
+
+    fn open_dialog(&mut self, ctx: &egui::Context) {
+        let mut dialog = rfd::FileDialog::new().set_title("Abrir vídeo");
+        if let Some(dir) = &self.settings.last_dir {
+            dialog = dialog.set_directory(dir);
+        }
+        let dialog = dialog
+            .add_filter(
+                "Vídeos",
+                &[
+                    "mp4", "mkv", "webm", "avi", "mov", "m4v", "wmv", "flv", "ts", "m2ts", "mpg",
+                    "mpeg", "ogv", "3gp", "gif", "vob", "mts", "mxf", "asf", "rmvb",
+                ],
+            )
+            .add_filter(
+                "Áudio",
+                &[
+                    "mp3", "m4a", "aac", "flac", "wav", "ogg", "opus", "wma", "alac",
+                ],
+            )
+            .add_filter("Todos os arquivos", &["*"]);
+
+        if let Some(path) = dialog.pick_file() {
+            self.open_path(ctx, path);
+        }
+    }
+
+    fn toggle_fullscreen(&mut self, ctx: &egui::Context) {
+        self.fullscreen = !self.fullscreen;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fullscreen));
+        self.controls_visible = true;
+        self.last_activity = Instant::now();
+    }
+
+    fn handle_dropped(&mut self, ctx: &egui::Context) {
+        let files = ctx.input(|input| input.raw.dropped_files.clone());
+        self.dragging = ctx.input(|input| !input.raw.hovered_files.is_empty());
+        if let Some(path) = files.first().map(|file| file.path().to_path_buf()) {
+            self.open_path(ctx, path);
+        }
+    }
+
+    fn handle_keys(&mut self, ctx: &egui::Context) {
+        if ctx.memory(|memory| memory.focused().is_some()) {
+            return;
+        }
+        let (space, left, right, up, down, mute, fullscreen, escape, home, end, stats, enter) = ctx
+            .input(|input| {
+                (
+                    input.key_pressed(egui::Key::Space),
+                    input.key_pressed(egui::Key::ArrowLeft),
+                    input.key_pressed(egui::Key::ArrowRight),
+                    input.key_pressed(egui::Key::ArrowUp),
+                    input.key_pressed(egui::Key::ArrowDown),
+                    input.key_pressed(egui::Key::M),
+                    input.key_pressed(egui::Key::F),
+                    input.key_pressed(egui::Key::Escape),
+                    input.key_pressed(egui::Key::Home),
+                    input.key_pressed(egui::Key::End),
+                    input.key_pressed(egui::Key::I),
+                    input.key_pressed(egui::Key::Enter),
+                )
+            });
+        // `consume_key` compara os modificadores do próprio evento: um Ctrl+O
+        // rápido pode soltar o Ctrl antes do fim do quadro.
+        let open = ctx.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, egui::Key::O));
+        let shift = ctx.input(|input| input.modifiers.shift);
+
+        if open {
+            self.open_dialog(ctx);
+            return;
+        }
+        if self.show_settings || self.show_about {
+            if escape {
+                self.show_about = false;
+                self.show_settings = false;
+            }
+            return;
+        }
+        if space {
+            if let Some(session) = &mut self.session {
+                session.toggle();
+            }
+        }
+        if stats {
+            self.show_stats = !self.show_stats;
+        }
+        if mute {
+            if let Some(session) = &mut self.session {
+                let muted = !session.muted;
+                session.set_muted(muted);
+                self.settings.muted = muted;
+            }
+        }
+        if up || down {
+            let step = if up { 0.05 } else { -0.05 };
+            if let Some(session) = &mut self.session {
+                let volume = (session.volume + step).clamp(0.0, 1.0);
+                session.set_volume(volume);
+                if volume > 0.0 && session.muted {
+                    session.set_muted(false);
+                    self.settings.muted = false;
+                }
+                self.settings.volume = volume;
+            }
+        }
+        if left || right {
+            let delta = if shift { 30.0 } else { 5.0 };
+            if let Some(session) = &mut self.session {
+                let target = session.current_time() + if right { delta } else { -delta };
+                session.seek(target);
+            }
+        }
+        if home {
+            if let Some(session) = &mut self.session {
+                session.seek(0.0);
+            }
+        }
+        if end {
+            if let Some(session) = &mut self.session {
+                let end = session.duration();
+                session.seek(end);
+            }
+        }
+        if fullscreen || enter {
+            self.toggle_fullscreen(ctx);
+        }
+        if escape && self.fullscreen {
+            self.toggle_fullscreen(ctx);
+        }
+    }
+
+    fn poll_session(&mut self, ctx: &egui::Context) {
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        session.poll();
+        if session.frame_seq != self.last_frame_seq {
+            if let Some(frame) = &session.current {
+                let size = [frame.width as usize, frame.height as usize];
+                // O vídeo é opaco (alfa 255), então premultiplicado é
+                // equivalente e evita uma multiplicação por pixel.
+                let image = egui::ColorImage::from_rgba_premultiplied(size, &frame.data);
+                if self.texture_size == size {
+                    if let Some(texture) = &mut self.texture {
+                        texture.set(image, egui::TextureOptions::LINEAR);
+                    } else {
+                        self.texture =
+                            Some(ctx.load_texture("video", image, egui::TextureOptions::LINEAR));
+                    }
+                } else {
+                    self.texture =
+                        Some(ctx.load_texture("video", image, egui::TextureOptions::LINEAR));
+                    self.texture_size = size;
+                }
+                self.last_frame_seq = session.frame_seq;
+            }
+        }
+    }
+
+    /// Ajusta a janela uma única vez, depois de o sistema informar o tamanho do
+    /// monitor: limita à área útil (para não esconder os controles atrás da
+    /// barra de tarefas) e centraliza na tela.
+    fn fit_and_center_window(&mut self, ctx: &egui::Context) {
+        if self.fitted_window {
+            return;
+        }
+        let (monitor, inner, outer) = ctx.input(|input| {
+            let viewport = input.viewport();
+            (
+                viewport.monitor_size,
+                viewport.inner_rect,
+                viewport.outer_rect,
+            )
+        });
+        let (Some(monitor), Some(inner), Some(outer)) = (monitor, inner, outer) else {
+            return;
+        };
+
+        let decoration = Vec2::new(
+            (outer.width() - inner.width()).max(0.0),
+            (outer.height() - inner.height()).max(0.0),
+        );
+        // Reserva para barra de tarefas e margem de respiro.
+        let usable = Vec2::new((monitor.x - 24.0).max(640.0), (monitor.y - 72.0).max(360.0));
+        let target = Vec2::new(
+            inner.width().min(usable.x - decoration.x).max(640.0),
+            inner.height().min(usable.y - decoration.y).max(360.0),
+        );
+        if target.x < inner.width() - 1.0 || target.y < inner.height() - 1.0 {
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(target));
+        }
+
+        if self.settings.remember_window && self.settings.window_pos.is_some() {
+            // A posição salva manda; só o tamanho é limitado ao monitor.
+            self.fitted_window = true;
+            return;
+        }
+
+        // Centraliza usando o tamanho externo já ajustado, descontando a
+        // reserva inferior da barra de tarefas.
+        let target_outer = target + decoration;
+        let center_area = Vec2::new(monitor.x, (monitor.y - 72.0).max(360.0));
+        let position = Pos2::new(
+            ((center_area.x - target_outer.x) * 0.5).max(0.0),
+            ((center_area.y - target_outer.y) * 0.5).max(0.0),
+        );
+        ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(position));
+
+        self.fitted_window = true;
+    }
+
+    fn update_activity(&mut self, ctx: &egui::Context) {
+        let pointer_moved = ctx.input(|input| {
+            input.pointer.delta() != Vec2::ZERO
+                || input.pointer.any_pressed()
+                || input.smooth_scroll_delta != Vec2::ZERO
+        });
+        if pointer_moved {
+            self.last_activity = Instant::now();
+        }
+
+        let near_controls = ctx
+            .input(|input| input.pointer.hover_pos())
+            .map(|pos| pos.y > ctx.content_rect().bottom() - 120.0)
+            .unwrap_or(false);
+        let idle = self.last_activity.elapsed() >= Duration::from_millis(2500);
+        // Os controles só aparecem com atividade do mouse e se escondem
+        // sozinhos, tanto em janela quanto em tela cheia.
+        self.controls_visible = !self.settings.auto_hide_controls
+            || !idle
+            || near_controls
+            || self.seek_preview.is_some()
+            || self.show_settings
+            || self.show_about;
+        if self.session.is_some() && !self.controls_visible {
+            // Sem controles, some também o ponteiro sobre o vídeo.
+            ctx.set_cursor_icon(egui::CursorIcon::None);
+        }
+
+        self.last_window_size = ctx.input(|input| {
+            input
+                .viewport()
+                .inner_rect
+                .map(|rect| [rect.width(), rect.height()])
+        });
+        self.last_window_pos = ctx.input(|input| {
+            input
+                .viewport()
+                .outer_rect
+                .map(|rect| [rect.min.x, rect.min.y])
+        });
+        self.window_maximized = ctx
+            .input(|input| input.viewport().maximized)
+            .unwrap_or(false);
+        self.window_minimized = ctx
+            .input(|input| input.viewport().minimized)
+            .unwrap_or(false);
+    }
+
+    fn draw(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        if self.session.is_some() {
+            self.draw_player(ui, ctx);
+        } else {
+            self.draw_welcome(ui, ctx);
+        }
+        self.draw_modals(ctx);
+        self.draw_drop_hint(ctx);
+    }
+
+    fn draw_welcome(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let mut open = false;
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(theme::BG))
+            .show(ui, |ui| {
+                let rect = ui.max_rect();
+                ui.painter().circle_filled(
+                    rect.center() + Vec2::new(0.0, -30.0),
+                    280.0,
+                    Color32::from_rgb(12, 16, 23),
+                );
+            });
+
+        egui::Area::new(Id::unique("welcome"))
+            .anchor(Align2::CENTER_CENTER, [0.0, -20.0])
+            .show(ctx, |ui| {
+                ui.vertical_centered(|ui| {
+                    draw_logo(ui, 86.0);
+                    ui.add_space(16.0);
+                    ui.label(RichText::new(APP_NAME).size(34.0).strong());
+                    ui.add_space(2.0);
+                    ui.label(
+                        RichText::new("Seu player leve para qualquer formato")
+                            .size(15.0)
+                            .color(theme::MUTED),
+                    );
+                    ui.add_space(24.0);
+                    let button =
+                        egui::Button::new(RichText::new("Abrir vídeo").size(15.0).strong())
+                            .fill(theme::ACCENT)
+                            .min_size(Vec2::new(184.0, 44.0));
+                    if ui.add(button).clicked() {
+                        open = true;
+                    }
+                    ui.add_space(10.0);
+                    ui.label(
+                        RichText::new("ou arraste um arquivo para a janela")
+                            .size(12.5)
+                            .color(theme::MUTED),
+                    );
+                    ui.add_space(30.0);
+                    ui.label(
+                        RichText::new(
+                            "MP4 · MKV · WebM · AVI · MOV · MPEG-TS · FLV · WMV · GIF · áudio",
+                        )
+                        .size(11.5)
+                        .color(theme::MUTED),
+                    );
+                });
+            });
+
+        egui::Area::new(Id::unique("credits"))
+            .anchor(Align2::CENTER_BOTTOM, [0.0, -18.0])
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(format!("Desenvolvido por {AUTHOR}"))
+                            .size(12.0)
+                            .color(theme::MUTED),
+                    );
+                    ui.label(RichText::new("·").color(theme::MUTED));
+                    ui.hyperlink_to(RichText::new(INSTAGRAM_HANDLE).size(12.0), INSTAGRAM_URL);
+                });
+            });
+
+        if open {
+            self.open_dialog(ctx);
+        }
+    }
+
+    fn draw_player(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let Some(session) = &self.session else {
+            return;
+        };
+        let texture = self.texture.clone();
+        let aspect = session.info.display_aspect();
+        let has_video = session.info.has_video();
+        let state = session.state;
+        let title = session
+            .info
+            .path
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_else(|| APP_NAME.to_string());
+        let duration = session.duration();
+        let position = self.seek_preview.unwrap_or_else(|| session.current_time());
+        let volume = session.volume;
+        let muted = session.muted;
+        let stalled = session.stalled;
+        let audio_warning = session
+            .audio_error
+            .clone()
+            .or_else(|| session.video_warning.clone());
+        let stats_text = if self.show_stats {
+            Some(stats_text(session))
+        } else {
+            None
+        };
+        let playing = state == PlaybackState::Playing;
+        let fullscreen = self.fullscreen;
+        let show_controls = self.controls_visible;
+
+        let mut actions = Actions::default();
+
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(Color32::BLACK))
+            .show(ui, |ui| {
+                let rect = ui.max_rect();
+                let painter = ui.painter();
+                painter.rect_filled(rect, 0.0, Color32::BLACK);
+                if let Some(texture) = &texture {
+                    let target = fit_rect(rect, aspect);
+                    painter.image(
+                        texture.id(),
+                        target,
+                        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                        Color32::WHITE,
+                    );
+                } else if !has_video {
+                    draw_audio_art(ui, rect);
+                }
+                if state == PlaybackState::Buffering || stalled {
+                    draw_loading(
+                        ui,
+                        rect,
+                        if stalled {
+                            "Rebufferizando…"
+                        } else {
+                            "Carregando…"
+                        },
+                    );
+                }
+                let response = ui.interact(rect, Id::unique("video_surface"), Sense::click());
+                if response.clicked() {
+                    actions.toggle = true;
+                }
+                if response.double_clicked() {
+                    actions.fullscreen = true;
+                }
+            });
+
+        if show_controls {
+            let width = ctx.content_rect().width();
+            egui::Area::new(Id::unique("top_bar"))
+                .anchor(Align2::LEFT_TOP, [0.0, 0.0])
+                .order(egui::Order::Foreground)
+                .show(ctx, |ui| {
+                    egui::Frame::new()
+                        .fill(Color32::from_black_alpha(215))
+                        .inner_margin(Margin::symmetric(18, 10))
+                        .show(ui, |ui| {
+                            ui.set_width(width - 36.0);
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(&title).size(15.0).strong());
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if ui.button("Sobre").clicked() {
+                                        actions.about = true;
+                                    }
+                                    if ui.button("Ajustes").clicked() {
+                                        actions.settings = true;
+                                    }
+                                    if ui.button("Abrir").clicked() {
+                                        actions.open = true;
+                                    }
+                                });
+                            });
+                        });
+                });
+
+            egui::Area::new(Id::unique("bottom_bar"))
+                .anchor(Align2::LEFT_BOTTOM, [0.0, 0.0])
+                .order(egui::Order::Foreground)
+                .show(ctx, |ui| {
+                    egui::Frame::new()
+                        .fill(Color32::from_black_alpha(195))
+                        .inner_margin(Margin::symmetric(18, 8))
+                        .show(ui, |ui| {
+                            ui.set_width(width - 36.0);
+                            let mut seek_value = position;
+                            let response = seek_bar(ui, &mut seek_value, duration);
+                            if response.dragged() {
+                                self.seek_preview = Some(seek_value);
+                            }
+                            if response.drag_stopped()
+                                || (response.clicked() && !response.dragged())
+                            {
+                                actions.seek = Some(seek_value);
+                            }
+                            ui.add_space(2.0);
+                            ui.horizontal(|ui| {
+                                let icon = if playing { Icon::Pause } else { Icon::Play };
+                                if icon_button(ui, icon, false).clicked() {
+                                    actions.toggle = true;
+                                }
+                                ui.add_space(2.0);
+                                ui.label(
+                                    RichText::new(format_time(position)).monospace().size(12.5),
+                                );
+                                ui.label(RichText::new("/").size(12.0).color(theme::MUTED));
+                                ui.label(
+                                    RichText::new(format_time(duration))
+                                        .monospace()
+                                        .size(12.5)
+                                        .color(theme::MUTED),
+                                );
+                                if audio_warning.is_some() {
+                                    ui.label(
+                                        RichText::new("áudio indisponível")
+                                            .size(11.0)
+                                            .color(theme::DANGER),
+                                    );
+                                }
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    let icon = if fullscreen {
+                                        Icon::ExitFullscreen
+                                    } else {
+                                        Icon::Fullscreen
+                                    };
+                                    if icon_button(ui, icon, false).clicked() {
+                                        actions.fullscreen = true;
+                                    }
+                                    let icon = if muted { Icon::Muted } else { Icon::Volume };
+                                    if icon_button(ui, icon, muted).clicked() {
+                                        actions.mute = Some(!muted);
+                                    }
+                                    let mut value = volume;
+                                    let slider = ui.add(
+                                        egui::Slider::new(&mut value, 0.0..=1.0).show_value(false),
+                                    );
+                                    if slider.changed() {
+                                        actions.volume = Some(value);
+                                    }
+                                    if icon_button(ui, Icon::Stats, self.show_stats).clicked() {
+                                        actions.stats = true;
+                                    }
+                                });
+                            });
+                        });
+                });
+        }
+
+        if let Some(text) = &stats_text {
+            let offset_y = if show_controls { 66.0 } else { 18.0 };
+            egui::Area::new(Id::unique("stats"))
+                .anchor(Align2::LEFT_TOP, [18.0, offset_y])
+                .order(egui::Order::Foreground)
+                .show(ctx, |ui| {
+                    egui::Frame::new()
+                        .fill(Color32::from_black_alpha(175))
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::same(10))
+                        .show(ui, |ui| {
+                            ui.label(
+                                RichText::new(text)
+                                    .monospace()
+                                    .size(11.5)
+                                    .color(theme::TEXT),
+                            );
+                        });
+                });
+        }
+
+        if actions.toggle {
+            if let Some(session) = &mut self.session {
+                session.toggle();
+            }
+        }
+        if let Some(target) = actions.seek {
+            if let Some(session) = &mut self.session {
+                session.seek(target);
+            }
+            self.seek_preview = None;
+        }
+        if let Some(value) = actions.volume {
+            if let Some(session) = &mut self.session {
+                session.set_volume(value);
+                if value > 0.0 && session.muted {
+                    session.set_muted(false);
+                    self.settings.muted = false;
+                }
+            }
+            self.settings.volume = value;
+        }
+        if let Some(muted) = actions.mute {
+            if let Some(session) = &mut self.session {
+                session.set_muted(muted);
+            }
+            self.settings.muted = muted;
+        }
+        if actions.stats {
+            self.show_stats = !self.show_stats;
+        }
+        if actions.settings {
+            self.show_settings = true;
+        }
+        if actions.about {
+            self.show_about = true;
+        }
+        if actions.fullscreen {
+            self.toggle_fullscreen(ctx);
+        }
+        if actions.open {
+            self.open_dialog(ctx);
+        }
+    }
+
+    fn draw_modals(&mut self, ctx: &egui::Context) {
+        self.draw_about(ctx);
+        self.draw_settings(ctx);
+        self.draw_error(ctx);
+    }
+
+    fn draw_about(&mut self, ctx: &egui::Context) {
+        let mut open = self.show_about;
+        egui::Window::new("Sobre o VidPlayer")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    draw_logo(ui, 54.0);
+                    ui.vertical(|ui| {
+                        ui.heading(APP_NAME);
+                        ui.label(
+                            RichText::new(format!("Versão {VERSION} · Licença MIT"))
+                                .size(12.0)
+                                .color(theme::MUTED),
+                        );
+                    });
+                });
+                ui.add_space(10.0);
+                ui.label("Player de vídeos leve para Windows, feito em Rust.");
+                ui.label(
+                    RichText::new("Decodificação via FFmpeg · áudio WASAPI · interface egui")
+                        .size(12.0)
+                        .color(theme::MUTED),
+                );
+                ui.separator();
+                ui.label(RichText::new(format!("Desenvolvido por {AUTHOR}")).strong());
+                ui.hyperlink_to(
+                    RichText::new(INSTAGRAM_HANDLE).color(theme::ACCENT),
+                    INSTAGRAM_URL,
+                );
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new("Windows 10/11 · x64")
+                        .size(11.5)
+                        .color(theme::MUTED),
+                );
+            });
+        self.show_about = open;
+    }
+
+    fn draw_settings(&mut self, ctx: &egui::Context) {
+        let mut open = self.show_settings;
+        let mut max_height = self.settings.max_height;
+        let mut hardware = self.settings.hardware;
+        let mut auto_hide = self.settings.auto_hide_controls;
+        let mut remember_window = self.settings.remember_window;
+
+        egui::Window::new("Ajustes")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.label(RichText::new("Qualidade de decodificação").strong());
+                egui::ComboBox::from_id_salt("max_height")
+                    .selected_text(quality_label(max_height))
+                    .width(240.0)
+                    .show_ui(ui, |ui| {
+                        for (value, label) in [
+                            (2160, "4K (2160p)"),
+                            (1440, "1440p"),
+                            (1080, "1080p (recomendado)"),
+                            (720, "720p"),
+                            (480, "480p"),
+                            (0, "Nativa (sem limite)"),
+                        ] {
+                            ui.selectable_value(&mut max_height, value, label);
+                        }
+                    });
+                ui.label(
+                    RichText::new(
+                        "Reduzir a resolução de decodificação diminui CPU e memória \
+                         sem perda visível em janelas menores.",
+                    )
+                    .size(11.5)
+                    .color(theme::MUTED),
+                );
+                ui.add_space(8.0);
+                ui.checkbox(&mut hardware, "Aceleração por hardware (quando disponível)");
+                ui.checkbox(
+                    &mut auto_hide,
+                    "Ocultar controles automaticamente (aparecem ao mover o mouse)",
+                );
+                ui.checkbox(&mut remember_window, "Lembrar tamanho e posição da janela");
+                ui.label(
+                    RichText::new(
+                        "Com esta opção, a janela reabre no mesmo tamanho e lugar. \
+                         Desligada, ela abre centralizada na tela.",
+                    )
+                    .size(11.5)
+                    .color(theme::MUTED),
+                );
+                ui.separator();
+                ui.label(
+                    RichText::new(
+                        "O FFmpeg decodifica praticamente qualquer container/codec. \
+                         Instale o FFmpeg no PATH ou coloque ffmpeg.exe ao lado do VidPlayer.",
+                    )
+                    .size(11.5)
+                    .color(theme::MUTED),
+                );
+            });
+        self.show_settings = open;
+
+        if max_height != self.settings.max_height || hardware != self.settings.hardware {
+            self.settings.max_height = max_height;
+            self.settings.hardware = hardware;
+            if let Some(session) = &mut self.session {
+                session.reload(max_height, hardware);
+            }
+        }
+        self.settings.auto_hide_controls = auto_hide;
+        if remember_window && !self.settings.remember_window {
+            // Ativar já registra a posição atual, sem esperar o fechamento.
+            self.settings.window_pos = self.last_window_pos;
+        }
+        self.settings.remember_window = remember_window;
+    }
+
+    fn draw_error(&mut self, ctx: &egui::Context) {
+        let message = self.error.clone().or_else(|| {
+            self.session.as_ref().and_then(|session| {
+                (session.state == PlaybackState::Error)
+                    .then(|| session.error.clone())
+                    .flatten()
+            })
+        });
+        let Some(message) = message else {
+            return;
+        };
+
+        let mut close = false;
+        let mut open_other = false;
+        egui::Window::new("Não foi possível reproduzir")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.set_max_width(460.0);
+                ui.label(RichText::new(message).color(theme::DANGER));
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Abrir outro").clicked() {
+                        open_other = true;
+                    }
+                    if ui.button("Fechar").clicked() {
+                        close = true;
+                    }
+                });
+            });
+
+        if close {
+            self.error = None;
+            if self
+                .session
+                .as_ref()
+                .map(|session| session.state == PlaybackState::Error)
+                .unwrap_or(false)
+            {
+                self.session = None;
+                self.texture = None;
+                self.texture_size = [0, 0];
+            }
+        }
+        if open_other {
+            self.error = None;
+            self.session = None;
+            self.texture = None;
+            self.texture_size = [0, 0];
+            self.open_dialog(ctx);
+        }
+    }
+
+    fn draw_drop_hint(&mut self, ctx: &egui::Context) {
+        if !self.dragging {
+            return;
+        }
+        let rect = ctx.content_rect().shrink(24.0);
+        let painter = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Tooltip,
+            Id::unique("drop_hint"),
+        ));
+        painter.rect_filled(rect, CornerRadius::same(16), Color32::from_black_alpha(150));
+        painter.rect_stroke(
+            rect,
+            CornerRadius::same(16),
+            Stroke::new(2.0, theme::ACCENT),
+            egui::StrokeKind::Inside,
+        );
+        painter.text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            "Solte para reproduzir",
+            FontId::proportional(20.0),
+            theme::TEXT,
+        );
+    }
+
+    fn schedule_repaint(&self, ctx: &egui::Context) {
+        let active = self
+            .session
+            .as_ref()
+            .map(|session| {
+                matches!(
+                    session.state,
+                    PlaybackState::Playing | PlaybackState::Buffering
+                )
+            })
+            .unwrap_or(false);
+        ctx.request_repaint_after(if active {
+            Duration::from_millis(8)
+        } else {
+            Duration::from_millis(200)
+        });
+    }
+}
+
+impl eframe::App for VidPlayerApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        self.fit_and_center_window(&ctx);
+        self.poll_open_request(&ctx);
+        self.handle_dropped(&ctx);
+        self.handle_keys(&ctx);
+        self.poll_session(&ctx);
+        self.update_activity(&ctx);
+        self.draw(ui, &ctx);
+        self.schedule_repaint(&ctx);
+    }
+}
+
+impl Drop for VidPlayerApp {
+    fn drop(&mut self) {
+        if let Some(session) = &self.session {
+            self.settings.volume = session.volume;
+            self.settings.muted = session.muted;
+        }
+        // Maximizado/minimizado/tela cheia não representam o tamanho "normal"
+        // da janela; salvar esse valor faria o app abrir quase maximizado.
+        if !self.window_maximized && !self.window_minimized && !self.fullscreen {
+            if let Some([width, height]) = self.last_window_size {
+                if width >= 640.0 && height >= 360.0 {
+                    self.settings.window_size = Some([width, height]);
+                }
+            }
+            if let Some(position) = self.last_window_pos {
+                self.settings.window_pos = Some(position);
+            }
+        }
+        self.settings.save();
+    }
+}
+
+#[derive(Default)]
+struct Actions {
+    toggle: bool,
+    seek: Option<f64>,
+    volume: Option<f32>,
+    mute: Option<bool>,
+    open: bool,
+    settings: bool,
+    about: bool,
+    stats: bool,
+    fullscreen: bool,
+}
+
+#[derive(Clone, Copy)]
+enum Icon {
+    Play,
+    Pause,
+    Volume,
+    Muted,
+    Fullscreen,
+    ExitFullscreen,
+    Stats,
+}
+
+fn icon_button(ui: &mut egui::Ui, icon: Icon, active: bool) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(34.0, 34.0), Sense::click());
+    let painter = ui.painter();
+    if response.hovered() {
+        painter.rect_filled(rect, CornerRadius::same(8), theme::SURFACE_HI);
+    }
+    let color = if active { theme::ACCENT } else { theme::TEXT };
+    let stroke = Stroke::new(1.7, color);
+    let center = rect.center();
+
+    match icon {
+        Icon::Play => {
+            painter.add(egui::Shape::convex_polygon(
+                vec![
+                    center + Vec2::new(-4.0, -7.0),
+                    center + Vec2::new(-4.0, 7.0),
+                    center + Vec2::new(8.0, 0.0),
+                ],
+                color,
+                Stroke::NONE,
+            ));
+        }
+        Icon::Pause => {
+            painter.rect_filled(
+                Rect::from_center_size(center + Vec2::new(-4.0, 0.0), Vec2::new(3.5, 14.0)),
+                CornerRadius::same(1),
+                color,
+            );
+            painter.rect_filled(
+                Rect::from_center_size(center + Vec2::new(4.0, 0.0), Vec2::new(3.5, 14.0)),
+                CornerRadius::same(1),
+                color,
+            );
+        }
+        Icon::Volume | Icon::Muted => {
+            painter.add(egui::Shape::convex_polygon(
+                vec![
+                    center + Vec2::new(-10.0, -3.0),
+                    center + Vec2::new(-6.0, -3.0),
+                    center + Vec2::new(-1.0, -8.0),
+                    center + Vec2::new(-1.0, 8.0),
+                    center + Vec2::new(-6.0, 3.0),
+                    center + Vec2::new(-10.0, 3.0),
+                ],
+                color,
+                Stroke::NONE,
+            ));
+            if matches!(icon, Icon::Muted) {
+                painter.line_segment(
+                    [center + Vec2::new(2.0, -4.0), center + Vec2::new(9.0, 4.0)],
+                    stroke,
+                );
+                painter.line_segment(
+                    [center + Vec2::new(9.0, -4.0), center + Vec2::new(2.0, 4.0)],
+                    stroke,
+                );
+            } else {
+                painter.add(egui::Shape::line(
+                    vec![
+                        center + Vec2::new(3.0, -4.0),
+                        center + Vec2::new(6.0, -1.5),
+                        center + Vec2::new(6.0, 1.5),
+                        center + Vec2::new(3.0, 4.0),
+                    ],
+                    stroke,
+                ));
+                painter.add(egui::Shape::line(
+                    vec![
+                        center + Vec2::new(6.0, -7.5),
+                        center + Vec2::new(10.0, -3.5),
+                        center + Vec2::new(10.0, 3.5),
+                        center + Vec2::new(6.0, 7.5),
+                    ],
+                    Stroke::new(1.5, color),
+                ));
+            }
+        }
+        Icon::Fullscreen | Icon::ExitFullscreen => {
+            let exit = matches!(icon, Icon::ExitFullscreen);
+            let reach = if exit { 4.0 } else { 10.0 };
+            let arm = if exit { 7.0 } else { 4.0 };
+            for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+                let corner = center + Vec2::new(sx * reach, sy * reach);
+                painter.line_segment([corner, corner - Vec2::new(sx * arm, 0.0)], stroke);
+                painter.line_segment([corner, corner - Vec2::new(0.0, sy * arm)], stroke);
+            }
+        }
+        Icon::Stats => {
+            painter.circle_stroke(center, 10.0, Stroke::new(1.4, color));
+            painter.text(
+                center + Vec2::new(0.0, -1.0),
+                Align2::CENTER_CENTER,
+                "i",
+                FontId::proportional(13.0),
+                color,
+            );
+        }
+    }
+
+    response
+}
+
+fn seek_bar(ui: &mut egui::Ui, position: &mut f64, duration: f64) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width(), 20.0),
+        Sense::click_and_drag(),
+    );
+    let painter = ui.painter();
+    let track = Rect::from_center_size(rect.center(), Vec2::new(rect.width(), 4.0));
+    painter.rect_filled(track, CornerRadius::same(2), Color32::from_rgb(52, 58, 70));
+
+    let fraction = if duration > 0.0 {
+        (*position / duration).clamp(0.0, 1.0) as f32
+    } else {
+        0.0
+    };
+    let filled = Rect::from_min_size(
+        track.min,
+        Vec2::new(track.width() * fraction, track.height()),
+    );
+    painter.rect_filled(filled, CornerRadius::same(2), theme::ACCENT);
+
+    let hovered = response.hovered() || response.dragged();
+    if hovered {
+        painter.circle_filled(
+            Pos2::new(filled.max.x, track.center().y),
+            6.0,
+            Color32::WHITE,
+        );
+    }
+
+    if response.dragged() || response.clicked() {
+        if let Some(pos) = response.interact_pointer_pos() {
+            let value = ((pos.x - track.left()) / track.width()).clamp(0.0, 1.0) as f64;
+            *position = value * duration;
+        }
+    }
+
+    if hovered && duration > 0.0 {
+        if let Some(pos) = response.hover_pos() {
+            let value = ((pos.x - track.left()) / track.width()).clamp(0.0, 1.0) as f64;
+            response
+                .clone()
+                .on_hover_text(format_time(value * duration));
+        }
+    }
+
+    response
+}
+
+fn fit_rect(container: Rect, aspect: f32) -> Rect {
+    let aspect = if aspect.is_finite() && aspect > 0.0 {
+        aspect
+    } else {
+        16.0 / 9.0
+    };
+    let mut width = container.width();
+    let mut height = width / aspect;
+    if height > container.height() {
+        height = container.height();
+        width = height * aspect;
+    }
+    Rect::from_center_size(container.center(), Vec2::new(width, height))
+}
+
+fn draw_logo(ui: &mut egui::Ui, size: f32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+    let painter = ui.painter();
+    painter.rect_filled(
+        rect,
+        CornerRadius::same((size * 0.24) as u8),
+        theme::SURFACE_HI,
+    );
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same((size * 0.24) as u8),
+        Stroke::new(1.0, Color32::from_rgb(48, 56, 70)),
+        egui::StrokeKind::Inside,
+    );
+    let center = rect.center();
+    let scale = size * 0.26;
+    painter.add(egui::Shape::convex_polygon(
+        vec![
+            center + Vec2::new(-scale * 0.55, -scale),
+            center + Vec2::new(-scale * 0.55, scale),
+            center + Vec2::new(scale * 1.05, 0.0),
+        ],
+        theme::ACCENT,
+        Stroke::NONE,
+    ));
+}
+
+fn draw_audio_art(ui: &mut egui::Ui, rect: Rect) {
+    let painter = ui.painter();
+    let center = rect.center();
+    let heights = [18.0, 34.0, 54.0, 74.0, 54.0, 34.0, 18.0];
+    for (index, height) in heights.iter().enumerate() {
+        let x = center.x + (index as f32 - 3.0) * 15.0;
+        painter.rect_filled(
+            Rect::from_center_size(Pos2::new(x, center.y), Vec2::new(6.0, *height)),
+            CornerRadius::same(3),
+            Color32::from_rgb(56, 118, 158),
+        );
+    }
+    painter.text(
+        center + Vec2::new(0.0, 78.0),
+        Align2::CENTER_CENTER,
+        "Faixa de áudio",
+        FontId::proportional(13.0),
+        theme::MUTED,
+    );
+}
+
+fn draw_loading(ui: &mut egui::Ui, rect: Rect, label: &str) {
+    let card = Rect::from_center_size(rect.center(), Vec2::new(180.0, 62.0));
+    ui.painter()
+        .rect_filled(card, CornerRadius::same(10), Color32::from_black_alpha(175));
+    ui.put(
+        Rect::from_min_size(card.min + Vec2::new(16.0, 17.0), Vec2::new(28.0, 28.0)),
+        egui::Spinner::new().color(theme::ACCENT),
+    );
+    ui.painter().text(
+        card.center() + Vec2::new(16.0, 0.0),
+        Align2::LEFT_CENTER,
+        label,
+        FontId::proportional(13.0),
+        theme::TEXT,
+    );
+}
+
+fn format_time(seconds: f64) -> String {
+    let total = seconds.max(0.0).round() as u64;
+    let hours = total / 3600;
+    let minutes = (total % 3600) / 60;
+    let seconds = total % 60;
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes:02}:{seconds:02}")
+    }
+}
+
+fn quality_label(height: u32) -> &'static str {
+    match height {
+        0 => "Nativa (sem limite)",
+        2160 => "4K (2160p)",
+        1440 => "1440p",
+        720 => "720p",
+        480 => "480p",
+        _ => "1080p (recomendado)",
+    }
+}
+
+fn stats_text(session: &PlayerSession) -> String {
+    let info = &session.info;
+    let stats = &session.stats;
+    let mut text = format!(
+        "{}×{} @ {:.3} fps · {}\n\
+         quadros {} · descartados {} · fila {}\n\
+         buffer {:.0} ms · underruns {} · drift {:+.0} ms\n\
+         áudio {}",
+        info.display_width(),
+        info.display_height(),
+        info.fps,
+        info.video_codec,
+        stats.decoded,
+        stats.dropped,
+        stats.queue,
+        stats.buffered * 1000.0,
+        stats.underruns,
+        stats.drift * 1000.0,
+        if stats.audio { "ativo" } else { "mudo" },
+    );
+    if let Some(audio) = &info.audio {
+        text.push_str(&format!(
+            " ({} {} Hz {} ch)",
+            audio.codec, audio.sample_rate, audio.channels
+        ));
+    }
+    if let Some(warning) = &session.audio_error {
+        text.push_str(&format!("\naviso de áudio: {warning}"));
+    }
+    if let Some(warning) = &session.video_warning {
+        text.push_str(&format!("\naviso de vídeo: {warning}"));
+    }
+    text
+}

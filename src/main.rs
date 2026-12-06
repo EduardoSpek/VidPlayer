@@ -76,7 +76,9 @@ fn print_help() {
 
 fn run_gui(startup: Option<PathBuf>) -> eframe::Result<()> {
     let settings = Settings::load();
-    let size = settings.window_size.unwrap_or([1280.0, 720.0]);
+    let size = settings
+        .window_size
+        .unwrap_or(vidplayer::DEFAULT_WINDOW_SIZE);
     let mut viewport = egui::ViewportBuilder::default()
         .with_inner_size(size)
         // Permite o modo lateral (20% da tela) em monitores pequenos.

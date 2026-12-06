@@ -21,7 +21,7 @@ use crate::theme;
 /// Posicionamentos rápidos acionados por Ctrl+0/1/2.
 #[derive(Clone, Copy)]
 enum LayoutMode {
-    /// Centraliza a janela mantendo o tamanho atual.
+    /// Volta ao tamanho padrão do app e centraliza na tela.
     Center,
     /// Faixa vertical na borda esquerda (20% da largura, altura total).
     LeftStrip,
@@ -258,9 +258,14 @@ impl VidPlayerApp {
 
         match mode {
             LayoutMode::Center => {
-                // Centraliza mantendo o tamanho atual, na área útil da tela.
-                let outer_size = inner.size() + decoration;
+                // Volta ao tamanho padrão do app e centraliza na área útil.
                 let area = Vec2::new(monitor.x, (monitor.y - 72.0).max(360.0));
+                let inner_target = Vec2::new(
+                    vidplayer::DEFAULT_WINDOW_SIZE[0].min((area.x - decoration.x).max(200.0)),
+                    vidplayer::DEFAULT_WINDOW_SIZE[1].min((area.y - decoration.y).max(150.0)),
+                );
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(inner_target));
+                let outer_size = inner_target + decoration;
                 let position = Pos2::new(
                     ((area.x - outer_size.x) * 0.5).max(0.0),
                     ((area.y - outer_size.y) * 0.5).max(0.0),

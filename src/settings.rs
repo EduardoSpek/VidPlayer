@@ -37,7 +37,7 @@ impl Default for Settings {
             remember_window: false,
             window_pos: None,
             last_dir: None,
-            window_size: Some([1100.0, 620.0]),
+            window_size: Some(crate::DEFAULT_WINDOW_SIZE),
         }
     }
 }

@@ -8,6 +8,8 @@ pub mod settings;
 
 pub const APP_NAME: &str = "VidPlayer";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Tamanho padrão da janela em pontos lógicos (primeira execução e Ctrl+0).
+pub const DEFAULT_WINDOW_SIZE: [f32; 2] = [1100.0, 620.0];
 pub const AUTHOR: &str = "Eduardo Spek";
 pub const INSTAGRAM_HANDLE: &str = "@eduardospek";
 pub const INSTAGRAM_URL: &str = "https://www.instagram.com/eduardospek";

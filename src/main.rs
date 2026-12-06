@@ -107,63 +107,22 @@ fn run_gui(startup: Option<PathBuf>) -> eframe::Result<()> {
     )
 }
 
+/// Ícone da janela/taskbar: pixels RGBA gerados de `icon/icon_vidplayer.png`
+/// por `icon/build-icon.ps1` e embutidos no binário.
+const ICON_SIZE: u32 = 256;
+const ICON_RGBA: &[u8] = include_bytes!("../icon/icon_vidplayer_256.rgba");
+
 fn make_icon() -> egui::IconData {
-    let size = 64_u32;
-    let mut rgba = vec![0_u8; (size * size * 4) as usize];
-
-    for y in 0..size {
-        for x in 0..size {
-            let px = x as f32 + 0.5;
-            let py = y as f32 + 0.5;
-            let index = ((y * size + x) * 4) as usize;
-            if rounded_rect_inside(px, py, size as f32, 14.0) {
-                rgba[index..index + 4].copy_from_slice(&[18, 21, 28, 255]);
-            }
-        }
-    }
-
-    let center = (size as f32 * 0.52, size as f32 * 0.50);
-    let scale = size as f32 * 0.26;
-    let a = (center.0 - scale * 0.60, center.1 - scale);
-    let b = (center.0 - scale * 0.60, center.1 + scale);
-    let c = (center.0 + scale * 1.00, center.1);
-    for y in 0..size {
-        for x in 0..size {
-            let px = x as f32 + 0.5;
-            let py = y as f32 + 0.5;
-            if point_in_triangle(px, py, a, b, c) {
-                let index = ((y * size + x) * 4) as usize;
-                rgba[index..index + 4].copy_from_slice(&[86, 190, 255, 255]);
-            }
-        }
-    }
-
+    debug_assert_eq!(
+        ICON_RGBA.len(),
+        (ICON_SIZE * ICON_SIZE * 4) as usize,
+        "icone embutido com tamanho inesperado"
+    );
     egui::IconData {
-        rgba,
-        width: size,
-        height: size,
+        rgba: ICON_RGBA.to_vec(),
+        width: ICON_SIZE,
+        height: ICON_SIZE,
     }
-}
-
-fn rounded_rect_inside(x: f32, y: f32, size: f32, radius: f32) -> bool {
-    let half = size / 2.0;
-    let qx = (x - half).abs() - (half - radius);
-    let qy = (y - half).abs() - (half - radius);
-    let distance = qx.max(qy).min(0.0) + qx.max(0.0).hypot(qy.max(0.0)) - radius;
-    distance <= 0.0
-}
-
-fn point_in_triangle(px: f32, py: f32, a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> bool {
-    let d1 = edge(px, py, a, b);
-    let d2 = edge(px, py, b, c);
-    let d3 = edge(px, py, c, a);
-    let has_negative = d1 < 0.0 || d2 < 0.0 || d3 < 0.0;
-    let has_positive = d1 > 0.0 || d2 > 0.0 || d3 > 0.0;
-    !(has_negative && has_positive)
-}
-
-fn edge(px: f32, py: f32, a: (f32, f32), b: (f32, f32)) -> f32 {
-    (px - b.0) * (a.1 - b.1) - (a.0 - b.0) * (py - b.1)
 }
 
 fn run_diagnose(path: &Path, seconds: f64) -> i32 {

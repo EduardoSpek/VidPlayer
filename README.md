@@ -41,7 +41,13 @@ cargo build --release
 .\build.ps1
 ```
 
-O script gera `dist\VidPlayer.exe`.
+O script gera `dist\VidPlayer.exe` e copia o ícone para `dist\VidPlayer.ico`.
+
+O ícone do app vem de `icon\icon_vidplayer.png`, convertido por `icon\build-icon.ps1` em `icon_vidplayer_256.rgba` (janela/taskbar) e `icon_vidplayer.ico` (executável/atalho). Se trocar o PNG, execute o script novamente:
+
+```powershell
+.\icon\build-icon.ps1
+```
 
 ## Como usar
 

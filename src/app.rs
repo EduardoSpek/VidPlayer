@@ -29,6 +29,10 @@ enum LayoutMode {
     RightStrip,
 }
 
+/// Tempo sem movimento do mouse até os controles se esconderem em tela cheia.
+/// Em janela eles somem assim que o ponteiro sai do player.
+const CONTROLS_IDLE_TIMEOUT: Duration = Duration::from_millis(2500);
+
 pub struct VidPlayerApp {
     settings: Settings,
     session: Option<PlayerSession>,
@@ -47,6 +51,10 @@ pub struct VidPlayerApp {
     /// medir o deslocamento real do mouse. Comparar posições de tela ignora o
     /// movimento relativo causado quando a janela se reposiciona.
     pointer_anchor: Option<Pos2>,
+    /// Instante do último movimento ou clique do mouse. Em tela cheia o
+    /// ponteiro está sempre sobre o player, então é o tempo que esconde os
+    /// controles.
+    last_mouse_activity: Option<Instant>,
     /// Retângulo interno da janela no quadro anterior.
     last_inner_rect: Option<Rect>,
     show_stats: bool,
@@ -90,6 +98,7 @@ impl VidPlayerApp {
             controls_visible: true,
             controls_armed: false,
             pointer_anchor: None,
+            last_mouse_activity: None,
             last_inner_rect: None,
             show_stats: false,
             show_settings: false,
@@ -147,6 +156,7 @@ impl VidPlayerApp {
                 self.controls_armed = false;
                 // Recomeça a referência de movimento a partir daqui.
                 self.pointer_anchor = None;
+                self.last_mouse_activity = None;
                 let name = path
                     .file_name()
                     .map(|name| name.to_string_lossy().to_string())
@@ -485,9 +495,11 @@ impl VidPlayerApp {
         self.fitted_window = true;
     }
 
-    /// Os controles aparecem com o ponteiro sobre o player e somem na hora em
-    /// que o mouse sai. Ao abrir um vídeo eles ficam ocultos até o primeiro
-    /// movimento ou clique, para não surgirem sozinhos.
+    /// Em janela, os controles aparecem com o ponteiro sobre o player e somem
+    /// na hora em que o mouse sai. Em tela cheia o ponteiro está sempre sobre o
+    /// player, então eles aparecem com o movimento do mouse e se escondem
+    /// quando ele para. Ao abrir um vídeo ficam ocultos até a primeira
+    /// interação.
     fn update_controls_visibility(&mut self, ctx: &egui::Context) {
         let (hover_pos, pointer_pressed, inner_rect) = ctx.input(|input| {
             (
@@ -507,24 +519,33 @@ impl VidPlayerApp {
         // redimensiona, o Windows manda eventos de cursor com coordenadas
         // relativas à nova posição, o que pareceria movimento do mouse.
         let window_stable = inner_rect.is_some() && inner_rect == self.last_inner_rect;
+        let mut moved = false;
         if !window_stable || self.pointer_anchor.is_none() {
             // Nova referência: nada do que aconteceu antes conta como movimento.
             self.pointer_anchor = pointer_screen;
         } else if let (Some(anchor), Some(now)) = (self.pointer_anchor, pointer_screen) {
             // Mais de 2 pontos: ignora tremores e arredondamentos.
             if (now - anchor).length_sq() > 4.0 {
-                self.controls_armed = true;
+                self.pointer_anchor = Some(now);
+                moved = true;
             }
         }
         // A janela pode abrir embaixo de um mouse parado: sem movimento (ou
         // clique) depois de abrir o vídeo, os controles continuam ocultos.
-        if pointer_pressed {
+        if moved || pointer_pressed {
             self.controls_armed = true;
+            self.last_mouse_activity = Some(Instant::now());
         }
         self.last_inner_rect = inner_rect;
 
+        // Em tela cheia o ponteiro nunca sai do player; o tempo parado é o que
+        // esconde os controles.
+        let fullscreen_active = self
+            .last_mouse_activity
+            .is_some_and(|when| when.elapsed() < CONTROLS_IDLE_TIMEOUT);
         self.controls_visible = !self.settings.auto_hide_controls
-            || (self.controls_armed && pointer_over)
+            || (self.fullscreen && fullscreen_active)
+            || (!self.fullscreen && self.controls_armed && pointer_over)
             || self.seek_preview.is_some()
             || self.show_settings
             || self.show_about;

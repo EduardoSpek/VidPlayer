@@ -16,7 +16,7 @@ Reproduz praticamente qualquer container/codec que o FFmpeg instalado suporte �
 - **Filas limitadas e backpressure**: o FFmpeg para de decodificar quando a UI está ocupada; memória previsível.
 - **Descarte inteligente de quadros atrasados**, mantendo o vídeo no tempo do áudio após engasgos.
 - **Tela cheia**, arrastar e soltar, barra de progresso arrastável, volume, mudo e atalhos de teclado.
-- **Controles que só aparecem com o mouse em cima**: começam ocultos ao abrir o vídeo e somem na hora em que o ponteiro sai do player, em janela ou tela cheia.
+- **Controles que só aparecem quando o mouse se mexe**: começam ocultos ao abrir o vídeo; em janela somem na hora em que o ponteiro sai do player e em tela cheia somem após alguns segundos sem movimento.
 - **Instância única**: abrir outro arquivo reaproveita a janela já aberta, em vez de criar uma segunda.
 - **Posicionamento rápido**: `Ctrl+0` volta ao tamanho padrão e centraliza a janela; `Ctrl+1`/`Ctrl+2` encaixam a janela como faixa lateral (30% da largura, altura total) à esquerda/direita.
 - **Sempre visível (Always on Top)** opcional em Ajustes.
@@ -79,7 +79,7 @@ O VidPlayer mantém uma única janela: se você abrir outro arquivo (inclusive p
 
 Os atalhos de posicionamento também funcionam com o teclado numérico (`Num0`, `Num1`, `Num2`). Em tela cheia, eles saem da tela cheia antes de aplicar o layout.
 
-Clique no vídeo para reproduzir/pausar; duplo clique alterna a tela cheia. Os controles só aparecem com o mouse em cima do player: começam ocultos ao abrir o vídeo e somem assim que o ponteiro sai. Ao abrir um vídeo, a janela vem para frente mesmo que estivesse atrás de outras ou minimizada.
+Clique no vídeo para reproduzir/pausar; duplo clique alterna a tela cheia. Os controles só aparecem com o mouse em cima do player: começam ocultos ao abrir o vídeo e somem assim que o ponteiro sai. Em tela cheia, como o ponteiro está sempre sobre o player, eles se escondem após alguns segundos sem movimento. Ao abrir um vídeo, a janela vem para frente mesmo que estivesse atrás de outras ou minimizada.
 
 ## Diagnóstico
 

@@ -16,6 +16,10 @@ pub struct Settings {
     pub max_height: u32,
     pub hardware: bool,
     pub auto_hide_controls: bool,
+    /// Exibe o FPS do vídeo no canto superior esquerdo do player.
+    pub show_fps: bool,
+    /// Reinicia a reprodução ao chegar ao fim do vídeo.
+    pub loop_playback: bool,
     /// Mantém a janela acima das demais (Always on Top).
     pub always_on_top: bool,
     /// Restaura tamanho e posição da janela na próxima abertura.
@@ -33,6 +37,8 @@ impl Default for Settings {
             max_height: 1080,
             hardware: true,
             auto_hide_controls: true,
+            show_fps: false,
+            loop_playback: false,
             always_on_top: false,
             remember_window: false,
             window_pos: None,
@@ -145,5 +151,23 @@ mod tests {
         assert!((loaded.volume - 0.5).abs() < 1e-6);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fps_preference_round_trips_and_defaults_off() {
+        let settings = Settings {
+            show_fps: true,
+            loop_playback: true,
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&settings).unwrap();
+        let loaded: Settings = serde_json::from_str(&json).unwrap();
+        assert!(loaded.show_fps);
+        assert!(loaded.loop_playback);
+
+        // Preferências antigas, sem as chaves, continuam válidas.
+        let old: Settings = serde_json::from_str(r#"{"volume":0.5}"#).unwrap();
+        assert!(!old.show_fps);
+        assert!(!old.loop_playback);
     }
 }

@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use vidplayer::engine::audio::AudioEngine;
 use vidplayer::engine::probe::probe;
 use vidplayer::engine::video::{VideoDecoder, VideoEvent};
+use vidplayer::engine::{OpenOptions, PlaybackState, PlayerSession};
 
 struct TempDir(PathBuf);
 
@@ -264,6 +265,82 @@ fn audio_command_produces_expected_pcm_duration() {
         info.duration
     );
     assert!(audio.sample_rate > 0);
+}
+
+#[test]
+fn looping_restarts_without_entering_ended() {
+    let Some(ffmpeg) = ffmpeg() else {
+        eprintln!("FFmpeg ausente; teste de loop ignorado");
+        return;
+    };
+    let dir = TempDir::new("loop");
+    let path = dir.path().join("loop.mp4");
+    assert!(generate(
+        &ffmpeg,
+        &path,
+        &[
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac"
+        ]
+    ));
+
+    let options = OpenOptions {
+        max_height: 180,
+        hardware: false,
+        volume: 0.0,
+        muted: true,
+        autoplay: true,
+    };
+    let mut session = PlayerSession::open(&path, options).expect("abrir vídeo");
+    session.set_looping(true);
+
+    let start = Instant::now();
+    let mut near_end = false;
+    let mut wrapped = false;
+    let mut decoded_before_wrap = 0;
+    while start.elapsed() < Duration::from_secs(6) {
+        session.poll();
+        assert_ne!(
+            session.state,
+            PlaybackState::Ended,
+            "em loop a sessão não deve chegar a encerrado"
+        );
+        assert_ne!(session.state, PlaybackState::Error, "{:?}", session.error);
+        let time = session.current_time();
+        if time > 1.7 {
+            near_end = true;
+        } else if near_end && time < 0.5 && !wrapped {
+            wrapped = true;
+            decoded_before_wrap = session.stats.decoded;
+        }
+        if wrapped {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    assert!(wrapped, "a reprodução não recomeçou ao chegar ao fim");
+    assert!(
+        decoded_before_wrap > 40,
+        "apenas {decoded_before_wrap} quadros antes de recomeçar"
+    );
+    // O reinício deve continuar entregando quadros normalmente.
+    let seq = session.frame_seq;
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline && session.frame_seq == seq {
+        session.poll();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(
+        session.frame_seq > seq,
+        "a sessão não voltou a produzir quadros após o loop"
+    );
 }
 
 #[test]

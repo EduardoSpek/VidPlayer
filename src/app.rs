@@ -11,7 +11,7 @@ use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, FontId, Id, Layout, Margin, Pos2, Rect, RichText,
     Sense, Stroke, Vec2,
 };
-use vidplayer::engine::{OpenOptions, PlaybackState, PlayerSession};
+use vidplayer::engine::{MediaInfo, OpenOptions, PlaybackState, PlayerSession};
 use vidplayer::settings::Settings;
 use vidplayer::{APP_NAME, AUTHOR, INSTAGRAM_HANDLE, INSTAGRAM_URL, VERSION};
 
@@ -60,6 +60,7 @@ pub struct VidPlayerApp {
     show_stats: bool,
     show_settings: bool,
     show_about: bool,
+    show_info: bool,
     dragging: bool,
     last_window_size: Option<[f32; 2]>,
     last_window_pos: Option<[f32; 2]>,
@@ -103,6 +104,7 @@ impl VidPlayerApp {
             show_stats: false,
             show_settings: false,
             show_about: false,
+            show_info: false,
             dragging: false,
             last_window_size: None,
             last_window_pos: None,
@@ -142,7 +144,8 @@ impl VidPlayerApp {
             autoplay: true,
         };
         match PlayerSession::open(&path, options) {
-            Ok(session) => {
+            Ok(mut session) => {
+                session.set_looping(self.settings.loop_playback);
                 self.session = Some(session);
                 self.texture = None;
                 self.texture_size = [0, 0];
@@ -354,10 +357,11 @@ impl VidPlayerApp {
         if dock_right {
             self.request_layout(ctx, LayoutMode::RightStrip);
         }
-        if self.show_settings || self.show_about {
+        if self.show_settings || self.show_about || self.show_info {
             if escape {
                 self.show_about = false;
                 self.show_settings = false;
+                self.show_info = false;
             }
             return;
         }
@@ -548,7 +552,8 @@ impl VidPlayerApp {
             || (!self.fullscreen && self.controls_armed && pointer_over)
             || self.seek_preview.is_some()
             || self.show_settings
-            || self.show_about;
+            || self.show_about
+            || self.show_info;
         if self.session.is_some() && !self.controls_visible {
             // Sem controles, some também o ponteiro sobre o vídeo.
             ctx.set_cursor_icon(egui::CursorIcon::None);
@@ -835,30 +840,57 @@ impl VidPlayerApp {
                                     if icon_button(ui, Icon::Stats, self.show_stats).clicked() {
                                         actions.stats = true;
                                     }
+                                    if icon_button(ui, Icon::Info, self.show_info).clicked() {
+                                        actions.info = true;
+                                    }
+                                    if icon_button(ui, Icon::Loop, self.settings.loop_playback)
+                                        .clicked()
+                                    {
+                                        actions.loop_playback = true;
+                                    }
                                 });
                             });
                         });
                 });
         }
 
-        if let Some(text) = &stats_text {
+        let fps_value = (self.settings.show_fps && session.info.has_video())
+            .then(|| fps_digits(session.info.fps));
+
+        if fps_value.is_some() || stats_text.is_some() {
             let offset_y = if show_controls { 66.0 } else { 18.0 };
-            egui::Area::new(Id::unique("stats"))
+            egui::Area::new(Id::unique("overlays"))
                 .anchor(Align2::LEFT_TOP, [18.0, offset_y])
                 .order(egui::Order::Foreground)
                 .show(ctx, |ui| {
-                    egui::Frame::new()
-                        .fill(Color32::from_black_alpha(175))
-                        .corner_radius(CornerRadius::same(8))
-                        .inner_margin(Margin::same(10))
-                        .show(ui, |ui| {
-                            ui.label(
-                                RichText::new(text)
-                                    .monospace()
-                                    .size(11.5)
-                                    .color(theme::TEXT),
-                            );
-                        });
+                    ui.vertical(|ui| {
+                        if let Some(value) = &fps_value {
+                            egui::Frame::new()
+                                .fill(Color32::from_black_alpha(225))
+                                .corner_radius(CornerRadius::same(6))
+                                .inner_margin(Margin::symmetric(10, 6))
+                                .show(ui, |ui| {
+                                    seven_segment_label(ui, value);
+                                });
+                        }
+                        if let Some(text) = &stats_text {
+                            if fps_value.is_some() {
+                                ui.add_space(6.0);
+                            }
+                            egui::Frame::new()
+                                .fill(Color32::from_black_alpha(175))
+                                .corner_radius(CornerRadius::same(8))
+                                .inner_margin(Margin::same(10))
+                                .show(ui, |ui| {
+                                    ui.label(
+                                        RichText::new(text)
+                                            .monospace()
+                                            .size(11.5)
+                                            .color(theme::TEXT),
+                                    );
+                                });
+                        }
+                    });
                 });
         }
 
@@ -892,6 +924,19 @@ impl VidPlayerApp {
         if actions.stats {
             self.show_stats = !self.show_stats;
         }
+        if actions.info {
+            self.show_info = !self.show_info;
+        }
+        if actions.loop_playback {
+            self.settings.loop_playback = !self.settings.loop_playback;
+            if let Some(session) = &mut self.session {
+                session.set_looping(self.settings.loop_playback);
+                // Ativar o loop com o vídeo encerrado já reinicia a reprodução.
+                if self.settings.loop_playback && session.state == PlaybackState::Ended {
+                    session.play();
+                }
+            }
+        }
         if actions.settings {
             self.show_settings = true;
         }
@@ -908,6 +953,7 @@ impl VidPlayerApp {
 
     fn draw_modals(&mut self, ctx: &egui::Context) {
         self.draw_about(ctx);
+        self.draw_file_info(ctx);
         self.draw_settings(ctx);
         self.draw_error(ctx);
     }
@@ -954,6 +1000,103 @@ impl VidPlayerApp {
         self.show_about = open;
     }
 
+    fn draw_file_info(&mut self, ctx: &egui::Context) {
+        let mut open = self.show_info;
+        if !open {
+            return;
+        }
+        let Some(session) = &self.session else {
+            self.show_info = false;
+            return;
+        };
+        let info = &session.info;
+        let file_name = info
+            .path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| info.path.display().to_string());
+        let path = info.path.display().to_string();
+        let size = std::fs::metadata(&info.path).ok().map(|meta| meta.len());
+
+        let mut rows: Vec<(&str, String)> = vec![
+            ("Duração", format_time(info.duration)),
+            (
+                "Tamanho",
+                size.map(format_size)
+                    .unwrap_or_else(|| "desconhecido".into()),
+            ),
+        ];
+        if info.has_video() {
+            rows.push((
+                "Resolução",
+                match info.rotation {
+                    90 | 270 => format!(
+                        "{}×{} (girado {}°)",
+                        info.display_width(),
+                        info.display_height(),
+                        info.rotation
+                    ),
+                    _ => format!("{}×{}", info.display_width(), info.display_height()),
+                },
+            ));
+            rows.push(("FPS", fps_label(info.fps)));
+            rows.push(("Codec de vídeo", info.video_codec.clone()));
+        }
+        rows.push(("Container", container_label(info)));
+        let audio = match &info.audio {
+            Some(audio) => {
+                let channels = match audio.channels {
+                    1 => "mono".to_string(),
+                    2 => "estéreo".to_string(),
+                    channels => format!("{channels} canais"),
+                };
+                format!(
+                    "{} · {:.1} kHz · {}",
+                    audio.codec,
+                    audio.sample_rate as f64 / 1000.0,
+                    channels
+                )
+            }
+            None => "sem faixa de áudio".to_string(),
+        };
+        rows.push(("Áudio", audio));
+        rows.push((
+            "Taxa de bits",
+            size.map(|bytes| format_bitrate(bytes, info.duration))
+                .unwrap_or_else(|| "desconhecida".into()),
+        ));
+
+        egui::Window::new("Informações do arquivo")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.set_max_width(560.0);
+                ui.label(RichText::new(&file_name).size(15.0).strong());
+                ui.add_space(6.0);
+                egui::Grid::new("file_info_grid")
+                    .num_columns(2)
+                    .spacing([18.0, 6.0])
+                    .show(ui, |ui| {
+                        for (label, value) in &rows {
+                            ui.label(RichText::new(*label).size(12.5).color(theme::MUTED));
+                            ui.label(RichText::new(value).size(12.5));
+                            ui.end_row();
+                        }
+                    });
+                ui.add_space(8.0);
+                ui.separator();
+                ui.label(RichText::new("Caminho").size(11.5).color(theme::MUTED));
+                ui.add(
+                    egui::Label::new(RichText::new(&path).monospace().size(11.5))
+                        .wrap()
+                        .selectable(true),
+                );
+            });
+        self.show_info = open;
+    }
+
     fn draw_settings(&mut self, ctx: &egui::Context) {
         let mut open = self.show_settings;
         let mut max_height = self.settings.max_height;
@@ -961,6 +1104,7 @@ impl VidPlayerApp {
         let mut auto_hide = self.settings.auto_hide_controls;
         let mut always_on_top = self.settings.always_on_top;
         let mut remember_window = self.settings.remember_window;
+        let mut show_fps = self.settings.show_fps;
 
         egui::Window::new("Ajustes")
             .open(&mut open)
@@ -1011,6 +1155,10 @@ impl VidPlayerApp {
                     &mut always_on_top,
                     "Manter janela sempre visível (Always on Top)",
                 );
+                ui.checkbox(
+                    &mut show_fps,
+                    "Exibir FPS do vídeo no canto superior esquerdo",
+                );
                 ui.separator();
                 ui.label(
                     RichText::new(
@@ -1031,6 +1179,7 @@ impl VidPlayerApp {
             }
         }
         self.settings.auto_hide_controls = auto_hide;
+        self.settings.show_fps = show_fps;
         if always_on_top != self.settings.always_on_top {
             self.settings.always_on_top = always_on_top;
             ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(if always_on_top {
@@ -1194,6 +1343,8 @@ struct Actions {
     settings: bool,
     about: bool,
     stats: bool,
+    info: bool,
+    loop_playback: bool,
     fullscreen: bool,
 }
 
@@ -1206,6 +1357,8 @@ enum Icon {
     Fullscreen,
     ExitFullscreen,
     Stats,
+    Info,
+    Loop,
 }
 
 fn icon_button(ui: &mut egui::Ui, icon: Icon, active: bool) -> egui::Response {
@@ -1296,6 +1449,20 @@ fn icon_button(ui: &mut egui::Ui, icon: Icon, active: bool) -> egui::Response {
             }
         }
         Icon::Stats => {
+            // Gráfico de barras: métricas de reprodução.
+            for (index, height) in [6.0f32, 10.0, 14.0].into_iter().enumerate() {
+                let x = center.x - 7.0 + index as f32 * 6.5;
+                painter.rect_filled(
+                    Rect::from_min_max(
+                        Pos2::new(x - 1.6, center.y + 7.0 - height),
+                        Pos2::new(x + 1.6, center.y + 7.0),
+                    ),
+                    CornerRadius::same(1),
+                    color,
+                );
+            }
+        }
+        Icon::Info => {
             painter.circle_stroke(center, 10.0, Stroke::new(1.4, color));
             painter.text(
                 center + Vec2::new(0.0, -1.0),
@@ -1304,6 +1471,26 @@ fn icon_button(ui: &mut egui::Ui, icon: Icon, active: bool) -> egui::Response {
                 FontId::proportional(13.0),
                 color,
             );
+        }
+        Icon::Loop => {
+            // Seta circular: reprodução em loop.
+            const START: f32 = 0.55;
+            const END: f32 = 5.45;
+            const RADIUS: f32 = 8.5;
+            const STEPS: usize = 30;
+            let points: Vec<Pos2> = (0..=STEPS)
+                .map(|step| {
+                    let angle = START + (END - START) * step as f32 / STEPS as f32;
+                    center + Vec2::new(angle.cos(), angle.sin()) * RADIUS
+                })
+                .collect();
+            painter.add(egui::Shape::line(points, stroke));
+            let tip = center + Vec2::new(END.cos(), END.sin()) * RADIUS;
+            let tangent = Vec2::new(-END.sin(), END.cos());
+            let normal = Vec2::new(-tangent.y, tangent.x);
+            for side in [-1.0f32, 1.0] {
+                painter.line_segment([tip, tip - tangent * 4.6 + normal * 3.4 * side], stroke);
+            }
         }
     }
 
@@ -1478,4 +1665,308 @@ fn stats_text(session: &PlayerSession) -> String {
         text.push_str(&format!("\naviso de vídeo: {warning}"));
     }
     text
+}
+
+/// Nome do container amigável: o FFprobe devolve listas como
+/// `mov,mp4,m4a,3gp,3g2,mj2`; a extensão identifica o formato real.
+fn container_label(info: &MediaInfo) -> String {
+    if let Some(ext) = info.path.extension().and_then(|ext| ext.to_str()) {
+        let ext = ext.trim();
+        if !ext.is_empty() && ext.len() <= 5 && ext.chars().all(|c| c.is_ascii_alphanumeric()) {
+            return ext.to_ascii_uppercase();
+        }
+    }
+    let primary = info.container.split(',').next().unwrap_or("").trim();
+    if primary.is_empty() || primary == "desconhecido" {
+        "desconhecido".into()
+    } else {
+        let mut chars = primary.chars();
+        match chars.next() {
+            Some(first) => first.to_uppercase().chain(chars).collect(),
+            None => primary.to_string(),
+        }
+    }
+}
+
+/// Cores do visor de sete segmentos usado para o FPS.
+const LED_ON: Color32 = Color32::from_rgb(60, 255, 110);
+const LED_OFF: Color32 = Color32::from_rgb(0, 52, 20);
+const LED_GLOW: Color32 = Color32::from_rgba_premultiplied(0, 52, 18, 75);
+const LED_UNIT: Color32 = Color32::from_rgb(0, 150, 60);
+
+fn fps_digits(fps: f64) -> String {
+    if !fps.is_finite() || fps <= 0.0 {
+        return "0".into();
+    }
+    let rounded = fps.round();
+    if (fps - rounded).abs() < 0.01 {
+        format!("{rounded:.0}")
+    } else {
+        format!("{fps:.2}")
+    }
+}
+
+fn fps_label(fps: f64) -> String {
+    if !fps.is_finite() || fps <= 0.0 {
+        return "—".into();
+    }
+    format!("{} fps", fps_digits(fps))
+}
+
+/// Desenha o FPS como um visor de sete segmentos verde, no estilo de um
+/// relógio digital: segmentos apagados continuam levemente visíveis e os
+/// acesos ganham um halo.
+fn seven_segment_label(ui: &mut egui::Ui, digits: &str) {
+    const HEIGHT: f32 = 26.0;
+    const DIGIT_W: f32 = 15.0;
+    const GAP: f32 = 3.0;
+    const DOT_W: f32 = 4.5;
+    const UNIT_W: f32 = 28.0;
+
+    let mut width = UNIT_W + 8.0;
+    for ch in digits.chars() {
+        width += if ch == '.' { DOT_W } else { DIGIT_W } + GAP;
+    }
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, HEIGHT), Sense::hover());
+    let painter = ui.painter();
+    let thickness = (HEIGHT * 0.13).max(1.8);
+
+    let mut x = rect.left();
+    for ch in digits.chars() {
+        match ch {
+            '0'..='9' => {
+                paint_led_digit(
+                    painter,
+                    Pos2::new(x, rect.top()),
+                    Vec2::new(DIGIT_W, HEIGHT),
+                    thickness,
+                    ch,
+                );
+                x += DIGIT_W + GAP;
+            }
+            '.' => {
+                paint_led_dot(
+                    painter,
+                    Pos2::new(x, rect.top()),
+                    Vec2::new(DOT_W, HEIGHT),
+                    thickness,
+                );
+                x += DOT_W + GAP;
+            }
+            _ => {}
+        }
+    }
+    painter.text(
+        Pos2::new(rect.right(), rect.bottom() - 1.0),
+        Align2::RIGHT_BOTTOM,
+        "FPS",
+        FontId::monospace(10.0),
+        LED_UNIT,
+    );
+}
+
+fn paint_led_digit(painter: &egui::Painter, origin: Pos2, size: Vec2, thickness: f32, digit: char) {
+    for (index, lit) in segment_bits(digit).iter().enumerate() {
+        if *lit {
+            paint_led_segment(painter, origin, size, thickness + 3.0, index, LED_GLOW);
+            paint_led_segment(painter, origin, size, thickness, index, LED_ON);
+        } else {
+            paint_led_segment(painter, origin, size, thickness, index, LED_OFF);
+        }
+    }
+}
+
+fn paint_led_segment(
+    painter: &egui::Painter,
+    origin: Pos2,
+    size: Vec2,
+    thickness: f32,
+    index: usize,
+    color: Color32,
+) {
+    let (w, h) = (size.x, size.y);
+    let mid = h / 2.0;
+    let inset_x = w * 0.10;
+    let inset_y = h * 0.08;
+    let half = thickness / 2.0;
+    let points = match index {
+        0 => led_horizontal(origin, inset_x, w - inset_x, half, thickness),
+        1 => led_vertical(origin, w - half, inset_y, mid - thickness * 0.55, thickness),
+        2 => led_vertical(
+            origin,
+            w - half,
+            mid + thickness * 0.55,
+            h - inset_y,
+            thickness,
+        ),
+        3 => led_horizontal(origin, inset_x, w - inset_x, h - half, thickness),
+        4 => led_vertical(origin, half, mid + thickness * 0.55, h - inset_y, thickness),
+        5 => led_vertical(origin, half, inset_y, mid - thickness * 0.55, thickness),
+        _ => led_horizontal(origin, inset_x, w - inset_x, mid, thickness),
+    };
+    painter.add(egui::Shape::convex_polygon(points, color, Stroke::NONE));
+}
+
+fn led_horizontal(origin: Pos2, x0: f32, x1: f32, y: f32, thickness: f32) -> Vec<Pos2> {
+    let half = thickness / 2.0;
+    let chamfer = thickness * 0.5;
+    vec![
+        origin + Vec2::new(x0 + chamfer, y - half),
+        origin + Vec2::new(x1 - chamfer, y - half),
+        origin + Vec2::new(x1, y),
+        origin + Vec2::new(x1 - chamfer, y + half),
+        origin + Vec2::new(x0 + chamfer, y + half),
+        origin + Vec2::new(x0, y),
+    ]
+}
+
+fn led_vertical(origin: Pos2, x: f32, y0: f32, y1: f32, thickness: f32) -> Vec<Pos2> {
+    let half = thickness / 2.0;
+    let chamfer = thickness * 0.5;
+    vec![
+        origin + Vec2::new(x, y0),
+        origin + Vec2::new(x + half, y0 + chamfer),
+        origin + Vec2::new(x + half, y1 - chamfer),
+        origin + Vec2::new(x, y1),
+        origin + Vec2::new(x - half, y1 - chamfer),
+        origin + Vec2::new(x - half, y0 + chamfer),
+    ]
+}
+
+fn paint_led_dot(painter: &egui::Painter, origin: Pos2, size: Vec2, thickness: f32) {
+    let center = origin + Vec2::new(size.x / 2.0, size.y - thickness * 0.8);
+    painter.circle_filled(center, thickness * 1.5, LED_GLOW);
+    painter.circle_filled(center, thickness * 0.6, LED_ON);
+}
+
+/// Segmentos acesos de cada dígito: a, b, c, d, e, f, g.
+fn segment_bits(digit: char) -> [bool; 7] {
+    match digit {
+        '0' => [true, true, true, true, true, true, false],
+        '1' => [false, true, true, false, false, false, false],
+        '2' => [true, true, false, true, true, false, true],
+        '3' => [true, true, true, true, false, false, true],
+        '4' => [false, true, true, false, false, true, true],
+        '5' => [true, false, true, true, false, true, true],
+        '6' => [true, false, true, true, true, true, true],
+        '7' => [true, true, true, false, false, false, false],
+        '8' => [true; 7],
+        '9' => [true, true, true, true, false, true, true],
+        _ => [false; 7],
+    }
+}
+
+fn format_size(bytes: u64) -> String {
+    const KB: f64 = 1024.0;
+    const MB: f64 = KB * 1024.0;
+    const GB: f64 = MB * 1024.0;
+    let value = bytes as f64;
+    if value >= GB {
+        format!("{:.2} GB", value / GB)
+    } else if value >= MB {
+        format!("{:.1} MB", value / MB)
+    } else if value >= KB {
+        format!("{:.0} KB", value / KB)
+    } else {
+        format!("{bytes} bytes")
+    }
+}
+
+fn format_bitrate(bytes: u64, duration: f64) -> String {
+    if duration <= 0.0 {
+        return "desconhecida".into();
+    }
+    let bits_per_second = bytes as f64 * 8.0 / duration;
+    if bits_per_second >= 1_000_000.0 {
+        format!("{:.2} Mb/s", bits_per_second / 1_000_000.0)
+    } else {
+        format!("{:.0} kb/s", bits_per_second / 1000.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        container_label, format_bitrate, format_size, fps_digits, fps_label, segment_bits,
+    };
+    use std::path::PathBuf;
+    use vidplayer::engine::MediaInfo;
+
+    fn media_info(path: &str, container: &str) -> MediaInfo {
+        MediaInfo {
+            path: PathBuf::from(path),
+            container: container.into(),
+            duration: 2.0,
+            width: 320,
+            height: 180,
+            fps: 24.0,
+            video_codec: "h264".into(),
+            audio: None,
+            rotation: 0,
+        }
+    }
+
+    #[test]
+    fn container_prefers_the_file_extension() {
+        assert_eq!(
+            container_label(&media_info(
+                "C:/videos/Transmissão.mp4",
+                "mov,mp4,m4a,3gp,3g2,mj2"
+            )),
+            "MP4"
+        );
+        assert_eq!(
+            container_label(&media_info("C:/videos/clip.mkv", "matroska,webm")),
+            "MKV"
+        );
+    }
+
+    #[test]
+    fn container_falls_back_to_the_demuxer_name() {
+        assert_eq!(
+            container_label(&media_info("C:/videos/sem_extensao", "mpegts")),
+            "Mpegts"
+        );
+        assert_eq!(
+            container_label(&media_info("C:/videos/x", "desconhecido")),
+            "desconhecido"
+        );
+    }
+
+    #[test]
+    fn fps_label_uses_integers_when_exact() {
+        assert_eq!(fps_label(60.0), "60 fps");
+        assert_eq!(fps_label(23.976), "23.98 fps");
+        assert_eq!(fps_label(0.0), "—");
+        assert_eq!(fps_digits(29.97), "29.97");
+    }
+
+    #[test]
+    fn seven_segment_table_matches_the_digits() {
+        assert_eq!(segment_bits('8'), [true; 7]);
+        assert_eq!(
+            segment_bits('1'),
+            [false, true, true, false, false, false, false]
+        );
+        // Cada dígito precisa de pelo menos dois segmentos acesos.
+        for digit in '0'..='9' {
+            let lit = segment_bits(digit).iter().filter(|on| **on).count();
+            assert!(lit >= 2, "dígito {digit} com {lit} segmentos");
+        }
+    }
+
+    #[test]
+    fn size_is_formatted_in_binary_units() {
+        assert_eq!(format_size(512), "512 bytes");
+        assert_eq!(format_size(1536), "2 KB");
+        assert_eq!(format_size(5 * 1024 * 1024), "5.0 MB");
+        assert_eq!(format_size(3 * 1024 * 1024 * 1024), "3.00 GB");
+    }
+
+    #[test]
+    fn bitrate_needs_a_positive_duration() {
+        assert_eq!(format_bitrate(1_000_000, 0.0), "desconhecida");
+        assert_eq!(format_bitrate(1_250_000, 10.0), "1.00 Mb/s");
+        assert_eq!(format_bitrate(125_000, 10.0), "100 kb/s");
+    }
 }

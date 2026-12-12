@@ -87,6 +87,8 @@ pub struct PlayerSession {
     target: f64,
     video_ended: bool,
     queue_dropped: u64,
+    /// Reinicia do início ao chegar ao fim da mídia.
+    looping: bool,
 }
 
 impl PlayerSession {
@@ -114,6 +116,7 @@ impl PlayerSession {
             target: 0.0,
             video_ended: false,
             queue_dropped: 0,
+            looping: false,
         };
         session.start_at(0.0, session.opts.autoplay)?;
         Ok(session)
@@ -208,6 +211,11 @@ impl PlayerSession {
         if let Some(audio) = &self.audio {
             audio.set_gain(self.gain());
         }
+    }
+
+    /// Ao chegar ao fim, recomeça do início em vez de encerrar.
+    pub fn set_looping(&mut self, looping: bool) {
+        self.looping = looping;
     }
 
     pub fn reload(&mut self, max_height: u32, hardware: bool) {
@@ -427,6 +435,13 @@ impl PlayerSession {
     }
 
     fn finish(&mut self) {
+        if self.looping {
+            // Recomeça ainda neste poll: o estado nunca fica em "encerrado".
+            if let Err(err) = self.start_at(0.0, true) {
+                self.fail(err.to_string());
+            }
+            return;
+        }
         let frames = self.frames();
         self.clock.pause(frames);
         if let Some(audio) = &self.audio {

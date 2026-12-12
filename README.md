@@ -22,6 +22,9 @@ Reproduz praticamente qualquer container/codec que o FFmpeg instalado suporte �
 - **Sempre visível (Always on Top)** opcional em Ajustes.
 - **Lembrar tamanho e posição** (opcional em Ajustes): a janela reabre exatamente onde e do tamanho em que foi deixada, inclusive no modo de faixa lateral das hotkeys.
 - **Resolução de decodificação configurável** (4K, 1440p, 1080p, 720p, 480p ou nativa).
+- **FPS opcional no canto superior esquerdo** (Ajustes): visor de sete segmentos verde com a taxa real informada pelo FFprobe durante a reprodução.
+- **Informações do arquivo** (ícone de informação na barra de controles): duração, tamanho, resolução, FPS, codecs, container, taxa de bits e caminho completo.
+- **Reprodução em loop** (seta circular na barra de controles): ao chegar ao fim, o vídeo recomeça do início sem passar pelo estado de encerrado.
 - **Estatísticas em tempo real** (tecla `I`): quadros, descartados, fila, buffer, underruns e drift.
 - Tema escuro, janela centralizada na tela e ajustada ao monitor, sem janela de console, e preferências persistentes.
 - **Modo de diagnóstico headless** (`--diagnose`) para validar arquivos e medir A/V.
@@ -79,7 +82,7 @@ O VidPlayer mantém uma única janela: se você abrir outro arquivo (inclusive p
 
 Os atalhos de posicionamento também funcionam com o teclado numérico (`Num0`, `Num1`, `Num2`). Em tela cheia, eles saem da tela cheia antes de aplicar o layout.
 
-Clique no vídeo para reproduzir/pausar; duplo clique alterna a tela cheia. Os controles só aparecem com o mouse em cima do player: começam ocultos ao abrir o vídeo e somem assim que o ponteiro sai. Em tela cheia, como o ponteiro está sempre sobre o player, eles se escondem após alguns segundos sem movimento. Ao abrir um vídeo, a janela vem para frente mesmo que estivesse atrás de outras ou minimizada.
+Clique no vídeo para reproduzir/pausar; duplo clique alterna a tela cheia. Os controles só aparecem com o mouse em cima do player: começam ocultos ao abrir o vídeo e somem assim que o ponteiro sai. Em tela cheia, como o ponteiro está sempre sobre o player, eles se escondem após alguns segundos sem movimento. Na barra de controles, o ícone de informação abre a janela com todos os dados do arquivo e a seta circular liga/desliga a reprodução em loop. Ao abrir um vídeo, a janela vem para frente mesmo que estivesse atrás de outras ou minimizada.
 
 ## Diagnóstico
 
@@ -116,7 +119,7 @@ cargo test                 # unitários + integração (gera mídia real com FFm
 cargo test -- --ignored    # teste de saída WASAPI (requer dispositivo de áudio)
 ```
 
-Os testes de integração geram MP4/H.264, MKV, WebM/VP9, AVI/MPEG-4 e MOV/PCM em diretório temporário, validam metadados, decodificação, PTS monotônico e seek.
+Os testes de integração geram MP4/H.264, MKV, WebM/VP9, AVI/MPEG-4 e MOV/PCM em diretório temporário, validam metadados, decodificação, PTS monotônico, seek e o recomeço automático da reprodução em loop.
 
 ## Preferências
 

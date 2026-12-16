@@ -18,7 +18,9 @@ Reproduz praticamente qualquer container/codec que o FFmpeg instalado suporte �
 - **Tela cheia**, arrastar e soltar, barra de progresso arrastável, volume, mudo e atalhos de teclado.
 - **Controles que só aparecem quando o mouse se mexe**: começam ocultos ao abrir o vídeo; em janela somem na hora em que o ponteiro sai do player e em tela cheia somem após alguns segundos sem movimento.
 - **Instância única**: abrir outro arquivo reaproveita a janela já aberta, em vez de criar uma segunda.
-- **Posicionamento rápido**: `Ctrl+0` volta ao tamanho padrão e centraliza a janela; `Ctrl+1`/`Ctrl+2` encaixam a janela como faixa lateral (30% da largura, altura total) à esquerda/direita.
+- **Playlist lateral** (botão "Playlist" ou `Ctrl+P`): adicione uma pasta inteira ou arquivos individuais, remova itens com o ✕, clique para reproduzir e navegue com Anterior/Próximo. Ao adicionar uma pasta, escolha entre **substituir** a lista ou **mesclar** sem duplicar — inclusive ao arrastar uma pasta para a janela.
+- **Playlist automática (opcional, em Ajustes)**: ao abrir um arquivo, a playlist pode ser montada com todos os arquivos da pasta dele, exibindo o painel em seguida; e há opção de avançar automaticamente para o próximo item ao terminar o vídeo.
+- **Posicionamento rápido**: `Ctrl+0` volta ao tamanho padrão e centraliza a janela; `Ctrl+1`/`Ctrl+2` encaixam a janela como faixa lateral (30% da largura, altura da área útil) à esquerda/direita.
 - **Sempre visível (Always on Top)** opcional em Ajustes.
 - **Lembrar tamanho e posição** (opcional em Ajustes): a janela reabre exatamente onde e do tamanho em que foi deixada, inclusive no modo de faixa lateral das hotkeys.
 - **Resolução de decodificação configurável** (4K, 1440p, 1080p, 720p, 480p ou nativa).
@@ -76,9 +78,10 @@ O VidPlayer mantém uma única janela: se você abrir outro arquivo (inclusive p
 | `Home` / `End` | Início / fim |
 | `I` | Estatísticas de A/V |
 | `Ctrl+O` | Abrir arquivo |
+| `Ctrl+P` | Exibir / ocultar o painel da playlist |
 | `Ctrl+0` / `Ctrl+Num0` | Volta ao tamanho padrão e centraliza a janela, sem interromper o vídeo |
-| `Ctrl+1` / `Ctrl+Num1` | Faixa lateral esquerda (30% da largura, altura total da tela) |
-| `Ctrl+2` / `Ctrl+Num2` | Faixa lateral direita (30% da largura, altura total da tela) |
+| `Ctrl+1` / `Ctrl+Num1` | Faixa lateral esquerda (30% da largura, altura da área útil) |
+| `Ctrl+2` / `Ctrl+Num2` | Faixa lateral direita (30% da largura, altura da área útil) |
 
 Os atalhos de posicionamento também funcionam com o teclado numérico (`Num0`, `Num1`, `Num2`). Em tela cheia, eles saem da tela cheia antes de aplicar o layout.
 
@@ -102,6 +105,7 @@ O modo headless abre o arquivo, reproduz por N segundos e imprime metadados, qua
 | `engine::clock` | Tempo de mídia baseado no áudio (ou monotônico sem áudio). |
 | `engine::sync` | Política de seleção/descarte de quadros por PTS. |
 | `engine::session` | Orquestra abertura, play/pause, seek, buffering e fim. |
+| `playlist` | Varredura de pastas, ordenação natural, dedup e navegação da playlist. |
 | `app` / `theme` | Interface egui, atalhos, tela cheia, ajustes e créditos. |
 
 ### Sincronização A/V
@@ -123,12 +127,12 @@ Os testes de integração geram MP4/H.264, MKV, WebM/VP9, AVI/MPEG-4 e MOV/PCM e
 
 ## Preferências
 
-`%APPDATA%\VidPlayer\settings.json` (UTF-8 sem BOM): volume, mudo, resolução máxima, aceleração por hardware, ocultação automática dos controles, sempre visível, lembrar tamanho/posição, último diretório e tamanho/posição da janela.
+`%APPDATA%\VidPlayer\settings.json` (UTF-8 sem BOM): volume, mudo, resolução máxima, aceleração por hardware, ocultação automática dos controles, sempre visível, lembrar tamanho/posição, último diretório, tamanho/posição da janela e a playlist (arquivos, painel visível, montar da pasta ao abrir, exibir ao montar, avançar ao terminar e substituir/mesclar ao adicionar pasta).
 
 ## Limitações conhecidas
 
 - Legendas ainda não são renderizadas.
-- Não há playlist/fila de reprodução nesta versão.
+- A playlist guarda apenas os arquivos diretos das pastas adicionadas (sem recursão) e não tem modo aleatório/repetir lista.
 - A decodificação depende do FFmpeg externo; a aceleração por hardware varia conforme driver/codec e cai para software automaticamente.
 - A janela é ajustada ao monitor na primeira execução e abre centralizada; com “Lembrar tamanho e posição” ativo em Ajustes, reabre no lugar e tamanho salvos (se o layout dos monitores mudar, a posição salva pode ficar fora da tela).
 - Os atalhos `Ctrl+1`/`Ctrl+2` usam o monitor principal como referência; em configurações com vários monitores, a faixa lateral pode aparecer no monitor principal.

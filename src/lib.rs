@@ -5,6 +5,7 @@
 
 pub mod engine;
 pub mod icon;
+pub mod playlist;
 pub mod settings;
 
 pub const APP_NAME: &str = "VidPlayer";

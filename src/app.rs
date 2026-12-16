@@ -12,6 +12,7 @@ use eframe::egui::{
     Sense, Stroke, Vec2,
 };
 use vidplayer::engine::{MediaInfo, OpenOptions, PlaybackState, PlayerSession};
+use vidplayer::playlist;
 use vidplayer::settings::Settings;
 use vidplayer::{APP_NAME, AUTHOR, INSTAGRAM_HANDLE, INSTAGRAM_URL, VERSION};
 
@@ -23,15 +24,19 @@ use crate::theme;
 enum LayoutMode {
     /// Volta ao tamanho padrão do app e centraliza na tela.
     Center,
-    /// Faixa vertical na borda esquerda (30% da largura, altura total).
+    /// Faixa vertical na borda esquerda (30% da largura, altura da área útil).
     LeftStrip,
-    /// Faixa vertical na borda direita (30% da largura, altura total).
+    /// Faixa vertical na borda direita (30% da largura, altura da área útil).
     RightStrip,
 }
 
 /// Tempo sem movimento do mouse até os controles se esconderem em tela cheia.
 /// Em janela eles somem assim que o ponteiro sai do player.
 const CONTROLS_IDLE_TIMEOUT: Duration = Duration::from_millis(2500);
+
+/// Reserva no eixo Y para a barra de tarefas e margem de respiro, descontada
+/// da altura do monitor nos modos Centralizado e Faixa lateral (Ctrl+0/1/2).
+const TASKBAR_RESERVE: f32 = 72.0;
 
 pub struct VidPlayerApp {
     settings: Settings,
@@ -69,6 +74,16 @@ pub struct VidPlayerApp {
     fitted_window: bool,
     last_request_poll: Instant,
     pending_layout: Option<(LayoutMode, u8)>,
+    /// Retângulo do painel central (vídeo) no quadro anterior, nas
+    /// coordenadas da janela (como `hover_pos` e `ui.max_rect`); os
+    /// controles só aparecem com o ponteiro nele.
+    last_video_rect: Option<Rect>,
+    /// Arquivos da playlist exibidos no painel lateral.
+    playlist: Vec<PathBuf>,
+    show_playlist: bool,
+    /// O auto-avanço já foi tentado para o vídeo encerrado atual; evita
+    /// repetir a abertura do próximo item a cada quadro.
+    ended_advance_done: bool,
 }
 
 impl VidPlayerApp {
@@ -82,6 +97,10 @@ impl VidPlayerApp {
         // egui também consome Ctrl+0 antes da UI, então ele é desativado.
         cc.egui_ctx
             .options_mut(|options| options.zoom_with_keyboard = false);
+        // Arquivos da playlist salva que não existem mais saem da lista.
+        let mut playlist = settings.playlist.clone();
+        playlist.retain(|path| path.is_file());
+        let show_playlist = settings.playlist_visible;
         let mut app = Self {
             settings,
             session: None,
@@ -113,6 +132,10 @@ impl VidPlayerApp {
             fitted_window: false,
             last_request_poll: Instant::now(),
             pending_layout: None,
+            last_video_rect: None,
+            playlist,
+            show_playlist,
+            ended_advance_done: false,
         };
         if let Some(path) = startup {
             app.open_path(&cc.egui_ctx, path);
@@ -160,6 +183,8 @@ impl VidPlayerApp {
                 // Recomeça a referência de movimento a partir daqui.
                 self.pointer_anchor = None;
                 self.last_mouse_activity = None;
+                self.ended_advance_done = false;
+                self.mount_playlist_for_path(ctx, &path, false);
                 let name = path
                     .file_name()
                     .map(|name| name.to_string_lossy().to_string())
@@ -171,6 +196,174 @@ impl VidPlayerApp {
                 self.error = Some(err.to_string());
                 self.reveal_window(ctx);
             }
+        }
+    }
+
+    /// Grava a playlist e a visibilidade do painel nas preferências.
+    fn persist_playlist(&mut self) {
+        self.settings.playlist = self.playlist.clone();
+        self.settings.playlist_visible = self.show_playlist;
+        self.settings.save();
+    }
+
+    fn set_playlist_visible(&mut self, visible: bool, ctx: &egui::Context) {
+        let opened = visible && !self.show_playlist;
+        self.show_playlist = visible;
+        self.persist_playlist();
+        if opened {
+            self.on_playlist_opened(ctx);
+        }
+    }
+
+    /// Ao abrir a playlist, a janela vai para o layout centralizado
+    /// (Ctrl+Num0), para vídeo e painel terem espaço lado a lado. Se ela
+    /// estiver maximizada ou em tela cheia, nada muda: maximizada continua
+    /// maximizada e a tela continua cheia.
+    fn on_playlist_opened(&mut self, ctx: &egui::Context) {
+        let maximized = ctx
+            .input(|input| input.viewport().maximized)
+            .unwrap_or(self.window_maximized);
+        let fullscreen = self.fullscreen
+            || ctx
+                .input(|input| input.viewport().fullscreen)
+                .unwrap_or(false);
+        if maximized || fullscreen {
+            return;
+        }
+        self.request_layout(ctx, LayoutMode::Center);
+    }
+
+    /// Pasta inicial dos diálogos da playlist: a do arquivo atual, a do
+    /// primeiro item da lista ou o último diretório usado.
+    fn playlist_dialog_dir(&self) -> Option<PathBuf> {
+        if let Some(session) = &self.session {
+            if let Some(dir) = session.info.path.parent() {
+                return Some(dir.to_path_buf());
+            }
+        }
+        if let Some(first) = self.playlist.first() {
+            if let Some(dir) = first.parent() {
+                return Some(dir.to_path_buf());
+            }
+        }
+        self.settings.last_dir.clone()
+    }
+
+    /// Aplica uma pasta à playlist conforme o modo Substituir/Mesclar.
+    fn add_folder_path(&mut self, folder: &Path) {
+        playlist::apply_folder(
+            &mut self.playlist,
+            folder,
+            self.settings.playlist_folder_merge,
+        );
+        self.settings.last_dir = Some(folder.to_path_buf());
+        self.persist_playlist();
+    }
+
+    fn add_folder_dialog(&mut self) {
+        let mut dialog = rfd::FileDialog::new().set_title("Adicionar pasta à playlist");
+        if let Some(dir) = self.playlist_dialog_dir() {
+            dialog = dialog.set_directory(dir);
+        }
+        if let Some(folder) = dialog.pick_folder() {
+            self.add_folder_path(&folder);
+        }
+    }
+
+    /// Acrescenta um arquivo à playlist (sem reproduzi-lo).
+    fn add_file_path(&mut self, path: &Path) -> bool {
+        let added = playlist::add_file(&mut self.playlist, path);
+        if added {
+            if let Some(dir) = path.parent() {
+                self.settings.last_dir = Some(dir.to_path_buf());
+            }
+            self.persist_playlist();
+        }
+        added
+    }
+
+    fn add_file_dialog(&mut self) {
+        let mut dialog = rfd::FileDialog::new().set_title("Adicionar arquivo à playlist");
+        if let Some(dir) = self.playlist_dialog_dir() {
+            dialog = dialog.set_directory(dir);
+        }
+        let dialog = dialog
+            .add_filter("Vídeos", playlist::VIDEO_EXTENSIONS)
+            .add_filter("Áudio", playlist::AUDIO_EXTENSIONS)
+            .add_filter("Todos os arquivos", &["*"]);
+        if let Some(path) = dialog.pick_file() {
+            self.add_file_path(&path);
+        }
+    }
+
+    /// Montagem automática: se a opção "pasta ao abrir" estiver ativa e o
+    /// arquivo ainda não estiver na lista, aplica a pasta dele conforme o
+    /// modo Substituir/Mesclar. Com `force` (ligar a opção com um vídeo já
+    /// aberto), monta mesmo se o arquivo atual já estiver na lista.
+    fn mount_playlist_for_path(&mut self, ctx: &egui::Context, path: &Path, force: bool) {
+        if !self.settings.playlist_from_folder {
+            return;
+        }
+        if !force && playlist::contains_path(&self.playlist, path) {
+            return;
+        }
+        let Some(folder) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) else {
+            return;
+        };
+        let folder = folder.to_path_buf();
+        playlist::apply_folder(
+            &mut self.playlist,
+            &folder,
+            self.settings.playlist_folder_merge,
+        );
+        let opened = self.settings.playlist_auto_show && !self.show_playlist;
+        if opened {
+            self.show_playlist = true;
+        }
+        self.persist_playlist();
+        if opened {
+            self.on_playlist_opened(ctx);
+        }
+    }
+
+    /// Abre o próximo/anterior item da playlist em relação ao arquivo atual.
+    fn play_neighbor(&mut self, ctx: &egui::Context, next: bool) {
+        let Some(current) = self
+            .session
+            .as_ref()
+            .map(|session| session.info.path.clone())
+        else {
+            return;
+        };
+        let target = if next {
+            playlist::next_path(&self.playlist, &current)
+        } else {
+            playlist::prev_path(&self.playlist, &current)
+        }
+        .cloned();
+        if let Some(path) = target {
+            self.open_path(ctx, path);
+        }
+    }
+
+    /// Auto-avanço: ao fim do vídeo, abre o próximo item uma única vez.
+    /// Com loop ligado a sessão nunca chega a `Ended`, então ele tem
+    /// precedência. Se a abertura do próximo falhar, a sessão encerrada
+    /// permanece e a guarda impede novas tentativas.
+    fn maybe_advance_playlist(&mut self, ctx: &egui::Context) {
+        if !self.settings.playlist_auto_advance || self.ended_advance_done {
+            return;
+        }
+        let Some(session) = &self.session else {
+            return;
+        };
+        if session.state != PlaybackState::Ended {
+            return;
+        }
+        self.ended_advance_done = true;
+        let current = session.info.path.clone();
+        if let Some(path) = playlist::next_path(&self.playlist, &current).cloned() {
+            self.open_path(ctx, path);
         }
     }
 
@@ -194,19 +387,8 @@ impl VidPlayerApp {
             dialog = dialog.set_directory(dir);
         }
         let dialog = dialog
-            .add_filter(
-                "Vídeos",
-                &[
-                    "mp4", "mkv", "webm", "avi", "mov", "m4v", "wmv", "flv", "ts", "m2ts", "mpg",
-                    "mpeg", "ogv", "3gp", "gif", "vob", "mts", "mxf", "asf", "rmvb",
-                ],
-            )
-            .add_filter(
-                "Áudio",
-                &[
-                    "mp3", "m4a", "aac", "flac", "wav", "ogg", "opus", "wma", "alac",
-                ],
-            )
+            .add_filter("Vídeos", playlist::VIDEO_EXTENSIONS)
+            .add_filter("Áudio", playlist::AUDIO_EXTENSIONS)
             .add_filter("Todos os arquivos", &["*"]);
 
         if let Some(path) = dialog.pick_file() {
@@ -271,7 +453,7 @@ impl VidPlayerApp {
         match mode {
             LayoutMode::Center => {
                 // Volta ao tamanho padrão do app e centraliza na área útil.
-                let area = Vec2::new(monitor.x, (monitor.y - 72.0).max(360.0));
+                let area = Vec2::new(monitor.x, (monitor.y - TASKBAR_RESERVE).max(360.0));
                 let inner_target = Vec2::new(
                     vidplayer::DEFAULT_WINDOW_SIZE[0].min((area.x - decoration.x).max(200.0)),
                     vidplayer::DEFAULT_WINDOW_SIZE[1].min((area.y - decoration.y).max(150.0)),
@@ -285,11 +467,13 @@ impl VidPlayerApp {
                 ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(position));
             }
             LayoutMode::LeftStrip | LayoutMode::RightStrip => {
-                // Faixa vertical: 30% da largura do monitor e altura total.
+                // Faixa vertical: 30% da largura do monitor e altura da área
+                // útil, descontando a reserva da barra de tarefas para a
+                // borda inferior não ficar escondida atrás dela.
                 let outer_width = (monitor.x * 0.30).max(200.0);
                 let inner_target = Vec2::new(
                     (outer_width - decoration.x).max(200.0),
-                    (monitor.y - decoration.y).max(150.0),
+                    (monitor.y - TASKBAR_RESERVE - decoration.y).max(150.0),
                 );
                 ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(inner_target));
                 let x = match mode {
@@ -306,8 +490,34 @@ impl VidPlayerApp {
     fn handle_dropped(&mut self, ctx: &egui::Context) {
         let files = ctx.input(|input| input.raw.dropped_files.clone());
         self.dragging = ctx.input(|input| !input.raw.hovered_files.is_empty());
-        if let Some(path) = files.first().map(|file| file.path().to_path_buf()) {
+        // Pastas entram na playlist conforme o modo Substituir/Mesclar;
+        // arquivos de mídia são acrescentados e o primeiro é reproduzido.
+        let mut first_media: Option<PathBuf> = None;
+        let mut handled = false;
+        for file in &files {
+            let path = file.path();
+            if path.as_os_str().is_empty() {
+                continue;
+            }
+            if path.is_dir() {
+                handled = true;
+                self.add_folder_path(path);
+            } else if playlist::is_media_file(path) {
+                handled = true;
+                if first_media.is_none() {
+                    first_media = Some(path.to_path_buf());
+                }
+                self.add_file_path(path);
+            }
+        }
+        if let Some(path) = first_media {
             self.open_path(ctx, path);
+        } else if !handled {
+            // Arquivo sem extensão conhecida: mantém o comportamento antigo
+            // de tentar abrir o primeiro item solto.
+            if let Some(path) = files.first().map(|file| file.path().to_path_buf()) {
+                self.open_path(ctx, path);
+            }
         }
     }
 
@@ -341,11 +551,17 @@ impl VidPlayerApp {
             ctx.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, egui::Key::Num1));
         let dock_right =
             ctx.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, egui::Key::Num2));
+        let toggle_playlist =
+            ctx.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, egui::Key::P));
         let shift = ctx.input(|input| input.modifiers.shift);
 
         if open {
             self.open_dialog(ctx);
             return;
+        }
+        if toggle_playlist {
+            let visible = !self.show_playlist;
+            self.set_playlist_visible(visible, ctx);
         }
         if center_window {
             // Volta ao tamanho padrão e centraliza, sem interromper o vídeo.
@@ -455,7 +671,7 @@ impl VidPlayerApp {
             return;
         }
         if self.settings.remember_window && self.settings.window_pos.is_some() {
-            // Preserva também a faixa lateral (30% x altura total) criada
+            // Preserva também a faixa lateral (30% x altura da área útil) criada
             // pelas hotkeys, sem aplicar os limites da janela centralizada.
             self.fitted_window = true;
             return;
@@ -477,7 +693,10 @@ impl VidPlayerApp {
             (outer.height() - inner.height()).max(0.0),
         );
         // Reserva para barra de tarefas e margem de respiro.
-        let usable = Vec2::new((monitor.x - 24.0).max(640.0), (monitor.y - 72.0).max(360.0));
+        let usable = Vec2::new(
+            (monitor.x - 24.0).max(640.0),
+            (monitor.y - TASKBAR_RESERVE).max(360.0),
+        );
         let target = Vec2::new(
             inner.width().min(usable.x - decoration.x).max(640.0),
             inner.height().min(usable.y - decoration.y).max(360.0),
@@ -489,7 +708,7 @@ impl VidPlayerApp {
         // Centraliza usando o tamanho externo já ajustado, descontando a
         // reserva inferior da barra de tarefas.
         let target_outer = target + decoration;
-        let center_area = Vec2::new(monitor.x, (monitor.y - 72.0).max(360.0));
+        let center_area = Vec2::new(monitor.x, (monitor.y - TASKBAR_RESERVE).max(360.0));
         let position = Pos2::new(
             ((center_area.x - target_outer.x) * 0.5).max(0.0),
             ((center_area.y - target_outer.y) * 0.5).max(0.0),
@@ -512,12 +731,21 @@ impl VidPlayerApp {
                 input.viewport().inner_rect,
             )
         });
-        let pointer_over = hover_pos.is_some();
         // `hover_pos` é relativo à janela; somar o retângulo interno dá a
         // posição na tela, que não muda quando a janela se reposiciona.
         let pointer_screen = hover_pos
             .zip(inner_rect)
             .map(|(pos, rect)| rect.min + pos.to_vec2());
+        // Os controles só valem sobre o vídeo: com o ponteiro sobre a
+        // playlist (ou fora da janela) eles somem. Sem retângulo do quadro
+        // anterior (primeira entrada no player), cai para "sobre a janela".
+        // `hover_pos` e o retângulo do vídeo vivem no mesmo espaço (o da
+        // janela); `pointer_screen` (espaço do monitor) NÃO serve aqui —
+        // numa faixa à direita ele nunca cairia dentro do retângulo.
+        let pointer_over_player = match (hover_pos, self.last_video_rect) {
+            (Some(pos), Some(rect)) => rect.contains(pos),
+            _ => hover_pos.is_some(),
+        };
 
         // Movimento só conta com a janela parada: enquanto ela se move ou
         // redimensiona, o Windows manda eventos de cursor com coordenadas
@@ -549,13 +777,14 @@ impl VidPlayerApp {
             .is_some_and(|when| when.elapsed() < CONTROLS_IDLE_TIMEOUT);
         self.controls_visible = !self.settings.auto_hide_controls
             || (self.fullscreen && fullscreen_active)
-            || (!self.fullscreen && self.controls_armed && pointer_over)
+            || (!self.fullscreen && self.controls_armed && pointer_over_player)
             || self.seek_preview.is_some()
             || self.show_settings
             || self.show_about
             || self.show_info;
-        if self.session.is_some() && !self.controls_visible {
-            // Sem controles, some também o ponteiro sobre o vídeo.
+        if self.session.is_some() && !self.controls_visible && pointer_over_player {
+            // Sem controles, some também o ponteiro sobre o vídeo — mas
+            // sobre a playlist o cursor continua visível e clicável.
             ctx.set_cursor_icon(egui::CursorIcon::None);
         }
     }
@@ -591,7 +820,188 @@ impl VidPlayerApp {
         self.draw_drop_hint(ctx);
     }
 
+    /// Painel lateral da playlist (à direita do vídeo). As ações são
+    /// coletadas durante o desenho e aplicadas depois, como no player.
+    fn draw_playlist_panel(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        if !self.show_playlist || self.fullscreen {
+            return;
+        }
+        let current = self
+            .session
+            .as_ref()
+            .map(|session| session.info.path.clone());
+        let mut from_folder = self.settings.playlist_from_folder;
+        let mut auto_show = self.settings.playlist_auto_show;
+        let mut auto_advance = self.settings.playlist_auto_advance;
+        let mut folder_merge = self.settings.playlist_folder_merge;
+        let mut play: Option<PathBuf> = None;
+        let mut remove: Option<usize> = None;
+        let mut add_folder = false;
+        let mut add_file = false;
+        let mut clear = false;
+        let mut close = false;
+        let mut prev = false;
+        let mut next = false;
+
+        egui::Panel::right("playlist")
+            .resizable(true)
+            .default_size(280.0)
+            .min_size(200.0)
+            .max_size(420.0)
+            .show(ui, |ui| {
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Playlist").strong().size(15.0));
+                    if !self.playlist.is_empty() {
+                        ui.label(
+                            RichText::new(format!("({})", self.playlist.len())).color(theme::MUTED),
+                        );
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui.button("×").clicked() {
+                            close = true;
+                        }
+                    });
+                });
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if ui.button("+ Pasta").clicked() {
+                        add_folder = true;
+                    }
+                    if ui.button("+ Arquivo").clicked() {
+                        add_file = true;
+                    }
+                    if ui.small_button("Limpar").clicked() {
+                        clear = true;
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Pasta:").color(theme::MUTED).size(12.0));
+                    ui.radio_value(&mut folder_merge, false, "Substituir");
+                    ui.radio_value(&mut folder_merge, true, "Mesclar");
+                });
+                ui.checkbox(&mut from_folder, "Pasta automática ao abrir")
+                    .on_hover_text(
+                        "Ao abrir um arquivo que não está na playlist, montar a \
+                         lista com todos os arquivos da pasta dele.",
+                    );
+                ui.checkbox(&mut auto_show, "Exibir ao montar")
+                    .on_hover_text(
+                        "Exibir o painel da playlist quando ela é montada \
+                         automaticamente ao abrir um arquivo.",
+                    );
+                ui.checkbox(&mut auto_advance, "Avançar ao final do vídeo")
+                    .on_hover_text("Ao terminar o vídeo, reproduzir o próximo item da playlist.");
+                ui.horizontal(|ui| {
+                    if ui.button("Anterior").clicked() {
+                        prev = true;
+                    }
+                    if ui.button("Próximo").clicked() {
+                        next = true;
+                    }
+                });
+                ui.separator();
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    if self.playlist.is_empty() {
+                        ui.label(
+                            RichText::new(
+                                "Nenhum arquivo na playlist.\n\
+                                 Adicione uma pasta ou um arquivo.",
+                            )
+                            .color(theme::MUTED)
+                            .size(12.5),
+                        );
+                    }
+                    for (index, path) in self.playlist.iter().enumerate() {
+                        let is_current = current
+                            .as_ref()
+                            .map(|current| playlist::same_path(path, current))
+                            .unwrap_or(false);
+                        let name = path
+                            .file_name()
+                            .map(|name| name.to_string_lossy().to_string())
+                            .unwrap_or_else(|| path.to_string_lossy().to_string());
+                        ui.horizontal(|ui| {
+                            ui.set_max_width((ui.available_width() - 30.0).max(60.0));
+                            let text = if is_current {
+                                RichText::new(format!("» {name}"))
+                                    .strong()
+                                    .color(theme::ACCENT)
+                                    .size(12.5)
+                            } else {
+                                RichText::new(name).size(12.5)
+                            };
+                            let response = ui
+                                .add(egui::Label::new(text).sense(Sense::click()).truncate())
+                                .on_hover_cursor(egui::CursorIcon::PointingHand);
+                            if response.clicked() {
+                                play = Some(path.clone());
+                            }
+                            response.on_hover_text(path.to_string_lossy().to_string());
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if ui.button("×").clicked() {
+                                    remove = Some(index);
+                                }
+                            });
+                        });
+                    }
+                });
+            });
+
+        let folder_turned_on = from_folder && !self.settings.playlist_from_folder;
+        if from_folder != self.settings.playlist_from_folder
+            || auto_show != self.settings.playlist_auto_show
+            || auto_advance != self.settings.playlist_auto_advance
+            || folder_merge != self.settings.playlist_folder_merge
+        {
+            self.settings.playlist_from_folder = from_folder;
+            self.settings.playlist_auto_show = auto_show;
+            self.settings.playlist_auto_advance = auto_advance;
+            self.settings.playlist_folder_merge = folder_merge;
+            self.settings.save();
+        }
+        if folder_turned_on {
+            if let Some(current) = self
+                .session
+                .as_ref()
+                .map(|session| session.info.path.clone())
+            {
+                self.mount_playlist_for_path(ctx, &current, true);
+            }
+        }
+        if close {
+            self.set_playlist_visible(false, ctx);
+        }
+        if clear {
+            self.playlist.clear();
+            self.persist_playlist();
+        }
+        if let Some(index) = remove {
+            if index < self.playlist.len() {
+                self.playlist.remove(index);
+                self.persist_playlist();
+            }
+        }
+        if add_folder {
+            self.add_folder_dialog();
+        }
+        if add_file {
+            self.add_file_dialog();
+        }
+        if prev {
+            self.play_neighbor(ctx, false);
+        }
+        if next {
+            self.play_neighbor(ctx, true);
+        }
+        if let Some(path) = play {
+            self.open_path(ctx, path);
+        }
+    }
+
     fn draw_welcome(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        self.draw_playlist_panel(ui, ctx);
+        self.last_video_rect = None;
         let mut open = false;
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(theme::BG))
@@ -661,6 +1071,15 @@ impl VidPlayerApp {
             .anchor(Align2::RIGHT_TOP, [-14.0, 10.0])
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
+                    let playlist_label = if self.show_playlist {
+                        "Ocultar playlist"
+                    } else {
+                        "Playlist"
+                    };
+                    if ui.button(playlist_label).clicked() {
+                        let visible = !self.show_playlist;
+                        self.set_playlist_visible(visible, ctx);
+                    }
                     if ui.button("Ajustes").clicked() {
                         self.show_settings = true;
                     }
@@ -676,6 +1095,7 @@ impl VidPlayerApp {
     }
 
     fn draw_player(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        self.draw_playlist_panel(ui, ctx);
         let Some(session) = &self.session else {
             return;
         };
@@ -708,11 +1128,17 @@ impl VidPlayerApp {
         let show_controls = self.controls_visible;
 
         let mut actions = Actions::default();
+        // Largura do vídeo (sem o painel da playlist) para as barras de
+        // controles não avançarem sob o painel lateral.
+        let mut video_width = ctx.content_rect().width();
+        let mut video_rect: Option<Rect> = None;
 
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(Color32::BLACK))
             .show(ui, |ui| {
                 let rect = ui.max_rect();
+                video_width = rect.width();
+                video_rect = Some(rect);
                 let painter = ui.painter();
                 painter.rect_filled(rect, 0.0, Color32::BLACK);
                 if let Some(texture) = &texture {
@@ -746,8 +1172,10 @@ impl VidPlayerApp {
                 }
             });
 
+        self.last_video_rect = video_rect;
+
         if show_controls {
-            let width = ctx.content_rect().width();
+            let width = video_width;
             egui::Area::new(Id::unique("top_bar"))
                 .anchor(Align2::LEFT_TOP, [0.0, 0.0])
                 .order(egui::Order::Foreground)
@@ -768,6 +1196,9 @@ impl VidPlayerApp {
                                     }
                                     if ui.button("Abrir").clicked() {
                                         actions.open = true;
+                                    }
+                                    if ui.button("Playlist").clicked() {
+                                        actions.playlist = true;
                                     }
                                 });
                             });
@@ -949,6 +1380,10 @@ impl VidPlayerApp {
         if actions.open {
             self.open_dialog(ctx);
         }
+        if actions.playlist {
+            let visible = !self.show_playlist;
+            self.set_playlist_visible(visible, ctx);
+        }
     }
 
     fn draw_modals(&mut self, ctx: &egui::Context) {
@@ -1105,6 +1540,10 @@ impl VidPlayerApp {
         let mut always_on_top = self.settings.always_on_top;
         let mut remember_window = self.settings.remember_window;
         let mut show_fps = self.settings.show_fps;
+        let mut playlist_from_folder = self.settings.playlist_from_folder;
+        let mut playlist_auto_show = self.settings.playlist_auto_show;
+        let mut playlist_auto_advance = self.settings.playlist_auto_advance;
+        let mut playlist_folder_merge = self.settings.playlist_folder_merge;
 
         egui::Window::new("Ajustes")
             .open(&mut open)
@@ -1160,6 +1599,25 @@ impl VidPlayerApp {
                     "Exibir FPS do vídeo no canto superior esquerdo",
                 );
                 ui.separator();
+                ui.label(RichText::new("Playlist").strong());
+                ui.checkbox(
+                    &mut playlist_from_folder,
+                    "Ao abrir um arquivo, montar a playlist com a pasta dele",
+                );
+                ui.checkbox(
+                    &mut playlist_auto_show,
+                    "Exibir o painel da playlist ao montar automaticamente",
+                );
+                ui.checkbox(
+                    &mut playlist_auto_advance,
+                    "Avançar para o próximo item ao terminar o vídeo",
+                );
+                ui.horizontal(|ui| {
+                    ui.label("Ao adicionar uma pasta:");
+                    ui.radio_value(&mut playlist_folder_merge, false, "Substituir a lista");
+                    ui.radio_value(&mut playlist_folder_merge, true, "Mesclar com a lista");
+                });
+                ui.separator();
                 ui.label(
                     RichText::new(
                         "O FFmpeg decodifica praticamente qualquer container/codec. \
@@ -1193,6 +1651,28 @@ impl VidPlayerApp {
             self.settings.window_pos = self.last_window_pos;
         }
         self.settings.remember_window = remember_window;
+        let folder_turned_on = playlist_from_folder && !self.settings.playlist_from_folder;
+        if playlist_from_folder != self.settings.playlist_from_folder
+            || playlist_auto_show != self.settings.playlist_auto_show
+            || playlist_auto_advance != self.settings.playlist_auto_advance
+            || playlist_folder_merge != self.settings.playlist_folder_merge
+        {
+            self.settings.playlist_from_folder = playlist_from_folder;
+            self.settings.playlist_auto_show = playlist_auto_show;
+            self.settings.playlist_auto_advance = playlist_auto_advance;
+            self.settings.playlist_folder_merge = playlist_folder_merge;
+            self.settings.save();
+        }
+        if folder_turned_on {
+            // Montar já a playlist da pasta do vídeo em reprodução.
+            if let Some(current) = self
+                .session
+                .as_ref()
+                .map(|session| session.info.path.clone())
+            {
+                self.mount_playlist_for_path(ctx, &current, true);
+            }
+        }
     }
 
     fn draw_error(&mut self, ctx: &egui::Context) {
@@ -1268,7 +1748,7 @@ impl VidPlayerApp {
         painter.text(
             rect.center(),
             Align2::CENTER_CENTER,
-            "Solte para reproduzir",
+            "Solte para reproduzir ou adicionar à playlist",
             FontId::proportional(20.0),
             theme::TEXT,
         );
@@ -1301,6 +1781,7 @@ impl eframe::App for VidPlayerApp {
         self.handle_dropped(&ctx);
         self.handle_keys(&ctx);
         self.poll_session(&ctx);
+        self.maybe_advance_playlist(&ctx);
         self.update_controls_visibility(&ctx);
         self.track_window_geometry(&ctx);
         self.apply_pending_layout(&ctx);
@@ -1329,6 +1810,8 @@ impl Drop for VidPlayerApp {
                 self.settings.window_pos = Some(position);
             }
         }
+        self.settings.playlist = self.playlist.clone();
+        self.settings.playlist_visible = self.show_playlist;
         self.settings.save();
     }
 }
@@ -1346,6 +1829,7 @@ struct Actions {
     info: bool,
     loop_playback: bool,
     fullscreen: bool,
+    playlist: bool,
 }
 
 #[derive(Clone, Copy)]

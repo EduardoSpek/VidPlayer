@@ -27,6 +27,19 @@ pub struct Settings {
     pub window_pos: Option<[f32; 2]>,
     pub last_dir: Option<PathBuf>,
     pub window_size: Option<[f32; 2]>,
+    /// Arquivos da playlist, na ordem exibida.
+    pub playlist: Vec<PathBuf>,
+    /// Painel da playlist exibido ao abrir o app.
+    pub playlist_visible: bool,
+    /// Ao abrir um arquivo, montar a playlist com todos os arquivos da
+    /// pasta dele (quando ele ainda não está na lista).
+    pub playlist_from_folder: bool,
+    /// Exibir o painel quando a playlist é montada automaticamente.
+    pub playlist_auto_show: bool,
+    /// Reproduzir o próximo item da playlist ao fim do vídeo.
+    pub playlist_auto_advance: bool,
+    /// Adicionar uma pasta mescla com a lista (`true`) ou a substitui (`false`).
+    pub playlist_folder_merge: bool,
 }
 
 impl Default for Settings {
@@ -44,6 +57,12 @@ impl Default for Settings {
             window_pos: None,
             last_dir: None,
             window_size: Some(crate::DEFAULT_WINDOW_SIZE),
+            playlist: Vec::new(),
+            playlist_visible: false,
+            playlist_from_folder: false,
+            playlist_auto_show: true,
+            playlist_auto_advance: false,
+            playlist_folder_merge: false,
         }
     }
 }
@@ -127,6 +146,36 @@ mod tests {
         assert!(loaded.last_dir.unwrap().ends_with("Transmissão"));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn playlist_preferences_round_trip_and_default() {
+        let settings = Settings {
+            playlist: vec![PathBuf::from(r"C:\Vídeos\um.mp4")],
+            playlist_visible: true,
+            playlist_from_folder: true,
+            playlist_auto_show: false,
+            playlist_auto_advance: true,
+            playlist_folder_merge: true,
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&settings).unwrap();
+        let loaded: Settings = serde_json::from_str(&json).unwrap();
+        assert_eq!(loaded.playlist, settings.playlist);
+        assert!(loaded.playlist_visible);
+        assert!(loaded.playlist_from_folder);
+        assert!(!loaded.playlist_auto_show);
+        assert!(loaded.playlist_auto_advance);
+        assert!(loaded.playlist_folder_merge);
+
+        // JSON antigo, sem as chaves da playlist, ganha os defaults.
+        let old: Settings = serde_json::from_str(r#"{"volume":0.5}"#).unwrap();
+        assert!(old.playlist.is_empty());
+        assert!(!old.playlist_visible);
+        assert!(!old.playlist_from_folder);
+        assert!(old.playlist_auto_show);
+        assert!(!old.playlist_auto_advance);
+        assert!(!old.playlist_folder_merge);
     }
 
     #[test]

@@ -53,8 +53,21 @@
     .brand-mark{width:40px;height:40px;border-radius:12px;background:linear-gradient(180deg,#1a2230,#121723);border:1px solid var(--border);display:grid;place-items:center;color:var(--accent);box-shadow:0 8px 24px rgba(0,0,0,.28);overflow:hidden}
     .brand-mark img{width:100%;height:100%;object-fit:cover;display:block}
     .nav-links{display:flex;align-items:center;gap:22px;color:var(--muted);font-size:.95rem}
-    .nav-links a{transition:color .25s ease}
+    .nav-links a{position:relative;padding:6px 0;color:var(--muted);transition:color .2s ease}
+    .nav-links a::after{
+      content:"";
+      position:absolute;
+      left:0;
+      bottom:0;
+      width:100%;
+      height:1.5px;
+      background:linear-gradient(90deg, var(--accent), var(--accent2));
+      transform:scaleX(0);
+      transform-origin:0 50%;
+      transition:transform .22s ease;
+    }
     .nav-links a:hover{color:var(--ink)}
+    .nav-links a:hover::after{transform:scaleX(1)}
     .nav-cta{display:flex;align-items:center;gap:10px}
 
     .btn{display:inline-flex;align-items:center;gap:10px;padding:14px 22px;border-radius:12px;font-weight:700;font-size:.96rem;border:1px solid transparent;cursor:pointer;transition:transform .28s cubic-bezier(.2,.8,.2,1), box-shadow .28s, background .28s, border-color .28s, color .28s;white-space:nowrap}

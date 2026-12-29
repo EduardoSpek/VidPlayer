@@ -1,0 +1,525 @@
+﻿<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="VidPlayer - player de vÃ­deos leve para Windows. Reproduz qualquer formato com FFmpeg, sincronizaÃ§Ã£o A/V real e interface escura.">
+  <meta name="theme-color" content="#090b0f">
+  <link rel="icon" href="assets/VidPlayer.ico">
+  <title>VidPlayer - Download</title>
+  <style>
+    :root{
+      --bg:#090b0f;
+      --bg2:#0d1016;
+      --panel:#12151c;
+      --panel2:#1e232d;
+      --ink:#e8edf5;
+      --muted:#8a94a4;
+      --dim:#5f6a7a;
+      --accent:#56beff;
+      --accent2:#8ad4ff;
+      --accent-soft:rgba(86,190,255,.10);
+      --accent-line:rgba(86,190,255,.24);
+      --border:#242934;
+      --danger:#ff6e6e;
+      --radius:18px;
+    }
+    *{box-sizing:border-box}
+    html{scroll-behavior:smooth}
+    body{
+      margin:0;
+      font-family:"Segoe UI", "Inter", system-ui, -apple-system, sans-serif;
+      color:var(--ink);
+      background:var(--bg);
+      line-height:1.55;
+      overflow-x:hidden;
+    }
+    a{color:inherit;text-decoration:none}
+    img{display:block;max-width:100%}
+    .wrap{width:min(1180px, calc(100% - 48px)); margin:0 auto; position:relative; z-index:2}
+
+    .ambient{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden;background:linear-gradient(180deg,#07090d 0%,#0d1118 100%)}
+    .ambient .glow{position:absolute;left:0;top:0;border-radius:50%;filter:blur(18px);will-change:transform,left,top;transition:transform 5.5s cubic-bezier(.45,0,.55,1), left 5.5s cubic-bezier(.45,0,.55,1), top 5.5s cubic-bezier(.45,0,.55,1)}
+    .ambient .glow-a{width:900px;height:560px;background:radial-gradient(ellipse at center, rgba(86,190,255,.26) 0%, rgba(86,190,255,.10) 35%, transparent 72%)}
+    .ambient .glow-b{width:760px;height:540px;background:radial-gradient(ellipse at center, rgba(86,190,255,.16) 0%, rgba(86,190,255,.05) 35%, transparent 72%)}
+    .ambient .glow-c{width:560px;height:420px;background:radial-gradient(ellipse at center, rgba(120,140,255,.14) 0%, rgba(120,140,255,.04) 35%, transparent 72%)}
+    .ambient .grid{position:absolute;inset:0;background-image:linear-gradient(rgba(86,190,255,.03) 1px,transparent 1px),linear-gradient(90deg,rgba(86,190,255,.03) 1px,transparent 1px);background-size:56px 56px;mask-image:radial-gradient(ellipse 70% 60% at 50% 18%,black 30%,transparent 100%)}
+
+    .scroll-progress{position:fixed;top:0;left:0;height:3px;width:0%;background:linear-gradient(90deg,var(--accent),#b6e6ff);z-index:200;box-shadow:0 0 14px rgba(86,190,255,.8);transition:width .08s linear}
+
+    .nav{position:sticky;top:0;z-index:100;backdrop-filter:blur(14px);background:rgba(9,11,15,.72);border-bottom:1px solid rgba(36,41,52,.8)}
+    .nav-inner{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:16px 0}
+    .brand{display:flex;align-items:center;gap:12px;font-weight:700;font-size:1.1rem;letter-spacing:.2px}
+    .brand-mark{width:40px;height:40px;border-radius:12px;background:linear-gradient(180deg,#1a2230,#121723);border:1px solid var(--border);display:grid;place-items:center;color:var(--accent);box-shadow:0 8px 24px rgba(0,0,0,.28);overflow:hidden}
+    .brand-mark img{width:100%;height:100%;object-fit:cover;display:block}
+    .nav-links{display:flex;align-items:center;gap:22px;color:var(--muted);font-size:.95rem}
+    .nav-links a{transition:color .25s ease}
+    .nav-links a:hover{color:var(--ink)}
+    .nav-cta{display:flex;align-items:center;gap:10px}
+
+    .btn{display:inline-flex;align-items:center;gap:10px;padding:14px 22px;border-radius:12px;font-weight:700;font-size:.96rem;border:1px solid transparent;cursor:pointer;transition:transform .28s cubic-bezier(.2,.8,.2,1), box-shadow .28s, background .28s, border-color .28s, color .28s;white-space:nowrap}
+    .btn:hover{transform:translateY(-2px)}
+    .btn-primary{background:var(--accent);color:#06131c;box-shadow:0 10px 28px rgba(86,190,255,.24)}
+    .btn-primary:hover{box-shadow:0 14px 36px rgba(86,190,255,.34);background:var(--accent2)}
+    .btn-ghost{border-color:rgba(244,247,242,.16);background:rgba(255,255,255,.03);color:var(--ink)}
+    .btn-ghost:hover{border-color:rgba(244,247,242,.36);background:rgba(255,255,255,.06)}
+    .btn-sm{padding:10px 16px;font-size:.88rem;border-radius:10px}
+    .btn svg{width:18px;height:18px;flex:0 0 auto}
+
+    @property --border-angle{ syntax:"<angle>"; inherits:false; initial-value:0deg; }
+    @keyframes borderSpin{ to{ --border-angle:360deg; } }
+    .glow-border{ --border-angle:0deg; isolation:isolate; position:relative; }
+    .glow-border::after{
+      content:'';position:absolute;inset:0;padding:1px;border-radius:inherit;
+      background:conic-gradient(from var(--border-angle),
+        transparent 0%, transparent 20%,
+        rgba(150,220,255,0.0) 24%,
+        rgba(86,190,255,0.95) 30%,
+        rgba(200,235,255,0.85) 34%,
+        rgba(86,190,255,0.0) 40%,
+        transparent 46%, transparent 100%);
+      -webkit-mask:linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+      -webkit-mask-composite:xor;
+      mask:linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+      mask-composite:exclude;
+      opacity:0;transition:opacity .35s ease;pointer-events:none;z-index:5;
+    }
+    .glow-border:hover::after{ opacity:1; animation:borderSpin 2.4s linear infinite; }
+    .glow-border.always-on::after{opacity:1; animation:borderSpin 2.8s linear infinite;}
+    .btn-primary.glow-border::after{
+      background:conic-gradient(from var(--border-angle),
+        transparent 0%, transparent 16%,
+        rgba(0,0,0,0.0) 22%,
+        rgba(0,0,0,0.95) 30%,
+        rgba(10,25,40,0.95) 34%,
+        rgba(0,0,0,0.0) 42%,
+        transparent 48%, transparent 100%);
+    }
+
+    .hero{padding:72px 0 28px}
+    .hero-grid{display:grid;grid-template-columns:1.05fr .95fr;gap:34px;align-items:center}
+    .eyebrow{display:inline-flex;align-items:center;gap:10px;padding:8px 14px;border-radius:999px;background:rgba(86,190,255,.07);border:1px solid rgba(86,190,255,.28);color:#b9e4ff;font-size:.84rem;font-weight:700;letter-spacing:.2px;margin-bottom:20px}
+    .eyebrow .dot{width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 5px rgba(86,190,255,.12)}
+    h1{margin:0 0 18px;font-size:clamp(2.2rem, 5vw, 4rem);line-height:1.08;letter-spacing:-.8px}
+    h1 .accent{color:var(--accent)}
+    .lead{margin:0;color:var(--muted);font-size:1.1rem;max-width:640px}
+    .hero-actions{display:flex;flex-wrap:wrap;gap:14px;margin-top:30px}
+    .meta{display:flex;flex-wrap:wrap;gap:18px 26px;margin-top:28px;color:var(--muted);font-size:.9rem}
+    .meta span{display:inline-flex;align-items:center;gap:8px}
+    .meta .ok{color:var(--accent);font-weight:700}
+    .stats{display:flex;flex-wrap:wrap;gap:28px;margin-top:34px;padding-top:26px;border-top:1px solid rgba(36,41,52,.9)}
+    .stat .num{font-size:1.7rem;font-weight:800;color:var(--ink);line-height:1}
+    .stat .num em{color:var(--accent);font-style:normal}
+    .stat .label{margin-top:8px;color:var(--muted);font-size:.86rem}
+
+    .shot-wrap{position:relative}
+    .shot-glow{position:absolute;inset:10% 5% -2% 5%;background:radial-gradient(ellipse at center, rgba(86,190,255,.28), transparent 68%);filter:blur(30px);z-index:0;pointer-events:none}
+    .app-shot{
+      position:relative;z-index:1;border-radius:16px;overflow:hidden;
+      border:1px solid rgba(120,150,180,.22);
+      background:#0b0f15;
+      box-shadow:0 24px 70px rgba(0,0,0,.5), 0 0 0 1px rgba(86,190,255,.08);
+      transform:perspective(1200px) rotateY(-4deg) rotateX(2deg);
+      transition:transform .5s ease, box-shadow .5s ease;
+    }
+    .app-shot:hover{transform:perspective(1200px) rotateY(-1deg) rotateX(1deg) translateY(-4px);box-shadow:0 30px 80px rgba(0,0,0,.55), 0 0 0 1px rgba(86,190,255,.16)}
+    .shot-bar{display:flex;align-items:center;gap:8px;padding:10px 14px;background:#161b23;border-bottom:1px solid #242a35}
+    .shot-dot{width:10px;height:10px;border-radius:50%;background:#3a4450}
+    .shot-dot.r{background:#d86a6a}.shot-dot.y{background:#d8bf6a}.shot-dot.g{background:#62c48f}
+    .shot-title{margin-left:8px;color:#9aa7b4;font-size:.78rem}
+    .app-shot img{width:100%;height:auto;display:block}
+    .floating{animation:floatY 7.5s ease-in-out infinite}
+    @keyframes floatY{0%,100%{transform:translateY(0)}50%{transform:translateY(-14px)}}
+
+    .marquee{padding:22px 0;border-top:1px solid rgba(86,190,255,.12);border-bottom:1px solid rgba(86,190,255,.12);background:rgba(86,190,255,.03);overflow:hidden;position:relative}
+    .marquee::before,.marquee::after{content:'';position:absolute;top:0;bottom:0;width:80px;z-index:2;pointer-events:none}
+    .marquee::before{left:0;background:linear-gradient(90deg,var(--bg),transparent)}
+    .marquee::after{right:0;background:linear-gradient(270deg,var(--bg),transparent)}
+    .marquee-track{display:flex;gap:18px;align-items:center;width:max-content;animation:marquee 32s linear infinite;will-change:transform}
+    .marquee:hover .marquee-track{animation-play-state:paused}
+    .marquee-item{display:inline-flex;align-items:center;gap:10px;font-weight:600;white-space:nowrap;padding:10px 18px;border-radius:999px;background:rgba(255,255,255,.03);border:1px solid rgba(244,247,242,.06);color:#d7e4ee;font-size:.9rem}
+    .marquee-item .star{color:var(--accent);font-size:.85rem}
+    @keyframes marquee{0%{transform:translateX(0)}100%{transform:translateX(-50%)}}
+
+    .section{padding:84px 0}
+    .section-head{max-width:720px;margin-bottom:40px}
+    .kicker{display:inline-block;color:var(--accent);font-weight:800;font-size:.8rem;letter-spacing:1.2px;text-transform:uppercase;margin-bottom:14px}
+    h2{margin:0 0 14px;font-size:clamp(1.8rem,3.6vw,3rem);line-height:1.15;letter-spacing:-.5px}
+    .section-head p{margin:0;color:var(--muted);font-size:1.04rem}
+
+    .features{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+    .card{background:linear-gradient(180deg, rgba(30,35,45,.95), rgba(18,21,28,.95));border:1px solid var(--border);border-radius:var(--radius);padding:28px;min-height:100%;transition:box-shadow .28s ease, border-color .28s ease}
+    .card:hover{box-shadow:0 18px 40px rgba(0,0,0,.28);border-color:#3a4657}
+    .icon{width:46px;height:46px;border-radius:12px;display:grid;place-items:center;background:rgba(86,190,255,.1);color:var(--accent);margin-bottom:18px;border:1px solid rgba(86,190,255,.18)}
+    .icon svg{width:22px;height:22px}
+    .card h3{margin:0 0 10px;font-size:1.1rem}
+    .card p{margin:0;color:var(--muted);font-size:.94rem}
+    .tag{display:inline-block;margin-top:14px;padding:5px 10px;border-radius:999px;font-size:.74rem;font-weight:700;color:#bfe8ff;background:rgba(86,190,255,.08);border:1px solid rgba(86,190,255,.16)}
+
+    .showcase{display:grid;grid-template-columns:1fr;gap:22px}
+    .showcase-frame{border-radius:20px;border:1px solid #34404f;background:#0f141b;padding:14px;box-shadow:0 24px 70px rgba(0,0,0,.35)}
+    .showcase-frame img{width:100%;height:auto;border-radius:12px;display:block}
+    .showcase-caption{display:flex;flex-wrap:wrap;gap:10px 18px;justify-content:space-between;align-items:center;margin-top:16px;color:var(--muted);font-size:.9rem;padding:0 4px}
+    .showcase-caption strong{color:var(--ink)}
+
+    .formats{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
+    .pill{padding:8px 14px;border-radius:999px;background:rgba(255,255,255,.04);border:1px solid rgba(244,247,242,.08);color:#cfd8e2;font-size:.84rem;font-weight:600}
+
+    .cta-box{display:grid;grid-template-columns:1.2fr .8fr;gap:28px;align-items:center;padding:38px;border-radius:24px;background:linear-gradient(135deg, rgba(86,190,255,.12), rgba(18,21,28,.92) 45%, rgba(120,140,255,.08));border:1px solid rgba(86,190,255,.22);box-shadow:0 20px 60px rgba(0,0,0,.25)}
+    .cta-box h2{margin-bottom:10px}
+    .cta-box p{margin:0;color:var(--muted);max-width:640px}
+    .cta-actions{display:flex;flex-wrap:wrap;gap:14px;margin-top:24px}
+    .reqs{list-style:none;padding:0;margin:0;display:grid;gap:12px}
+    .reqs li{display:flex;gap:10px;align-items:flex-start;color:#d5dde5;font-size:.94rem}
+    .reqs .check{color:var(--accent);font-weight:800;line-height:1.4}
+    .reqs small{display:block;color:var(--muted);font-weight:400}
+
+    footer{padding:34px 0 54px;border-top:1px solid rgba(36,41,52,.9);color:var(--muted)}
+    .foot{display:flex;flex-wrap:wrap;gap:18px 28px;justify-content:space-between;align-items:flex-start}
+    .foot-brand{display:flex;gap:12px;align-items:flex-start}
+    .foot-brand strong{display:block;color:var(--ink);margin-bottom:4px}
+    .foot-links{display:flex;flex-wrap:wrap;gap:10px 20px}
+    .foot-links a{color:var(--muted);transition:color .25s}
+    .foot-links a:hover{color:var(--ink)}
+    .credits{margin-top:18px;font-size:.88rem;color:#8e9aa6}
+    .credits a{color:#bfe8ff;text-decoration:underline;text-decoration-color:rgba(86,190,255,.35);text-underline-offset:3px}
+    .credits a:hover{color:var(--accent)}
+
+    .reveal{opacity:0;transform:translateY(34px) scale(.985);filter:blur(4px);transition:opacity .8s cubic-bezier(.2,.8,.2,1), transform .8s cubic-bezier(.2,.8,.2,1), filter .8s ease}
+    .reveal.visible{opacity:1;transform:translateY(0) scale(1);filter:blur(0)}
+    .reveal-d1{transition-delay:.12s}.reveal-d2{transition-delay:.24s}.reveal-d3{transition-delay:.36s}
+
+    @media (max-width: 980px){
+      .hero-grid,.cta-box{grid-template-columns:1fr}
+      .features{grid-template-columns:1fr 1fr}
+      .app-shot{transform:none}
+      .hero{padding-top:46px}
+    }
+    @media (max-width: 700px){
+      .nav-links{display:none}
+      .features{grid-template-columns:1fr}
+      .wrap{width:min(1180px, calc(100% - 32px))}
+      .section{padding:64px 0}
+      .cta-box{padding:28px}
+      .stats{gap:20px}
+      .shot-title{display:none}
+    }
+    @media (prefers-reduced-motion: reduce){
+      .reveal{opacity:1 !important;transform:none !important;filter:none !important;transition:none !important}
+      .ambient .glow{transition-duration:12s !important}
+      .marquee-track{animation-duration:60s !important}
+      .floating{animation:none !important}
+      .btn,.app-shot{transition:none !important}
+    }
+  </style>
+</head>
+<body>
+  <div class="scroll-progress" id="scrollProgress" aria-hidden="true"></div>
+  <div class="ambient" aria-hidden="true">
+    <div class="glow glow-a"></div>
+    <div class="glow glow-b"></div>
+    <div class="glow glow-c"></div>
+    <div class="grid"></div>
+  </div>
+
+  <header class="nav">
+    <div class="wrap nav-inner">
+      <a class="brand" href="#top" aria-label="VidPlayer inÃ­cio">
+        <span class="brand-mark" aria-hidden="true"><img src="assets/icon_vidplayer.png" alt=""></span>
+        <span>VidPlayer</span>
+      </a>
+      <nav class="nav-links" aria-label="NavegaÃ§Ã£o">
+        <a href="#recursos">Recursos</a>
+        <a href="#tela">A tela</a>
+        <a href="#formatos">Formatos</a>
+        <a href="#download">Download</a>
+      </nav>
+      <div class="nav-cta">
+        <a class="btn btn-primary btn-sm glow-border" href="https://github.com/EduardoSpek/VidPlayer/releases/download/v0.1.0/VidPlayer.exe" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3v12"/><path d="M7 11l5 5 5-5"/><path d="M5 19h14"/></svg>
+          Baixar
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <div class="eyebrow reveal"><span class="dot"></span>Player de vÃ­deo leve para Windows</div>
+          <h1 class="reveal reveal-d1">Seus vÃ­deos.<br><span class="accent">Sem complicaÃ§Ã£o.</span></h1>
+          <p class="lead reveal reveal-d2">O VidPlayer reproduz praticamente qualquer formato com FFmpeg, sincronizaÃ§Ã£o real de Ã¡udio e vÃ­deo e uma interface escura que deixa o vÃ­deo em primeiro lugar.</p>
+          <div class="hero-actions reveal reveal-d3">
+            <a class="btn btn-primary glow-border" href="https://github.com/EduardoSpek/VidPlayer/releases/download/v0.1.0/VidPlayer.exe" target="_blank" rel="noopener">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3v12"/><path d="M7 11l5 5 5-5"/><path d="M5 19h14"/></svg>
+              Baixar para Windows
+            </a>
+            <a class="btn btn-ghost glow-border" href="https://github.com/EduardoSpek/VidPlayer" target="_blank" rel="noopener">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a12 12 0 0 0-3.79 23.39c.6.11.82-.26.82-.58v-2.03c-3.34.73-4.04-1.42-4.04-1.42-.55-1.39-1.33-1.76-1.33-1.76-1.09-.74.08-.73.08-.73 1.2.08 1.83 1.24 1.83 1.24 1.07 1.83 2.8 1.3 3.49 1 .11-.78.42-1.31.76-1.61-2.67-.31-5.47-1.34-5.47-5.95 0-1.31.47-2.39 1.24-3.23-.13-.3-.54-1.53.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6.02 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.65.25 2.88.12 3.18.77.84 1.23 1.92 1.23 3.23 0 4.62-2.8 5.64-5.48 5.94.43.37.81 1.1.81 2.22v3.29c0 .32.21.7.83.58A12 12 0 0 0 12 .5Z"/></svg>
+              Ver no GitHub
+            </a>
+          </div>
+          <div class="meta reveal reveal-d3">
+            <span><span class="ok">Ã¢â€”Â</span> Windows 10/11</span>
+            <span><span class="ok">Ã¢â€”Â</span> Feito em Rust</span>
+            <span><span class="ok">Ã¢â€”Â</span> CÃ³digo aberto (MIT)</span>
+          </div>
+          <div class="stats reveal reveal-d3">
+            <div class="stat">
+              <div class="num"><span class="counter" data-target="0">Qualquer</span><em> formato</em></div>
+              <div class="label">que o FFmpeg suportar</div>
+            </div>
+            <div class="stat">
+              <div class="num">A<em>/</em>V</div>
+              <div class="label">sincronizaÃ§Ã£o real por PTS</div>
+            </div>
+            <div class="stat">
+              <div class="num">GPU<em>+</em></div>
+              <div class="label">aceleraÃ§Ã£o por hardware</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="shot-wrap reveal reveal-d2">
+          <div class="shot-glow" aria-hidden="true"></div>
+          <div class="app-shot floating glow-border always-on">
+            <div class="shot-bar">
+              <span class="shot-dot r"></span><span class="shot-dot y"></span><span class="shot-dot g"></span>
+              <span class="shot-title">VidPlayer Ã¢â‚¬â€ tela principal</span>
+            </div>
+            <img src="assets/screenshot-main.png" alt="Tela principal do VidPlayer com o logotipo, botÃ£o Abrir vÃ­deo e Ã¡rea de reproduÃ§Ã£o" width="1320" height="780" loading="eager" decoding="async">
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="marquee" aria-hidden="true">
+      <div class="marquee-track">
+        <span class="marquee-item"><span class="star">Ã¢Å“Â¦</span>MP4 MKV WebM AVI MOV</span>
+        <span class="marquee-item"><span class="star">Ã¢Å“Â¦</span>SincronizaÃ§Ã£o A/V real</span>
+        <span class="marquee-item"><span class="star">Ã¢Å“Â¦</span>AceleraÃ§Ã£o por hardware</span>
+        <span class="marquee-item"><span class="star">Ã¢Å“Â¦</span>Playlist lateral</span>
+        <span class="marquee-item"><span class="star">Ã¢Å“Â¦</span>Tela cheia</span>
+        <span class="marquee-item"><span class="star">Ã¢Å“Â¦</span>Loop e FPS</span>
+        <span class="marquee-item"><span class="star">Ã¢Å“Â¦</span>Arrastar e soltar</span>
+        <span class="marquee-item"><span class="star">Ã¢Å“Â¦</span>Leve e rÃ¡pido</span>
+        <span class="marquee-item"><span class="star">Ã¢Å“Â¦</span>MP4 MKV WebM AVI MOV</span>
+        <span class="marquee-item"><span class="star">Ã¢Å“Â¦</span>SincronizaÃ§Ã£o A/V real</span>
+        <span class="marquee-item"><span class="star">Ã¢Å“Â¦</span>AceleraÃ§Ã£o por hardware</span>
+        <span class="marquee-item"><span class="star">Ã¢Å“Â¦</span>Playlist lateral</span>
+        <span class="marquee-item"><span class="star">Ã¢Å“Â¦</span>Tela cheia</span>
+        <span class="marquee-item"><span class="star">Ã¢Å“Â¦</span>Loop e FPS</span>
+        <span class="marquee-item"><span class="star">Ã¢Å“Â¦</span>Arrastar e soltar</span>
+        <span class="marquee-item"><span class="star">Ã¢Å“Â¦</span>Leve e rÃ¡pido</span>
+      </div>
+    </div>
+
+    <section class="section" id="recursos">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <span class="kicker">Recursos</span>
+          <h2>Leve por fora. Completo por dentro.</h2>
+          <p>O VidPlayer foi feito para abrir rÃ¡pido, tocar liso e nÃ£o atrapalhar Ã¢â‚¬â€ com os controles que importam na hora de assistir.</p>
+        </div>
+        <div class="features">
+          <article class="card glow-border reveal">
+            <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5h16v11H4z"/><path d="M8 19h8"/><path d="M9 9l5 2.5-5 2.5z" fill="currentColor" stroke="none"/></svg></div>
+            <h3>Toca praticamente tudo</h3>
+            <p>MP4, MKV, WebM, AVI, MOV, TS, FLV, GIF e Ã¡udio. Se o FFmpeg abre, o VidPlayer reproduz.</p>
+            <span class="tag">qualquer formato</span>
+          </article>
+          <article class="card glow-border reveal reveal-d1">
+            <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 10v4"/><path d="M7 7v10"/><path d="M12 4v16"/><path d="M17 7v10"/><path d="M21 10v4"/></svg></div>
+            <h3>Ãudio e vÃ­deo no tempo certo</h3>
+            <p>O Ã¡udio WASAPI Ã© o relÃ³gio mestre e o vÃ­deo segue o PTS Ã¢â‚¬â€ sem drift acumulado durante a reproduÃ§Ã£o.</p>
+            <span class="tag">sync A/V real</span>
+          </article>
+          <article class="card glow-border reveal reveal-d2">
+            <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M13 3L4 14h7l-1 7 9-11h-7z"/></svg></div>
+            <h3>RÃ¡pido e eficiente</h3>
+            <p>AceleraÃ§Ã£o por hardware (d3d11va/dxva2) quando disponÃ­vel, filas limitadas e uso de CPU/memÃ³ria previsÃ­vel.</p>
+            <span class="tag">GPU + backpressure</span>
+          </article>
+          <article class="card glow-border reveal">
+            <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h10v12H4z"/><path d="M17 8h3v8h-3z"/><path d="M14 10l3 2-3 2z"/></svg></div>
+            <h3>Playlist lateral</h3>
+            <p>Monte uma lista com pastas ou arquivos, navegue por Anterior/PrÃ³ximo e avance automaticamente ao terminar.</p>
+            <span class="tag">fila de reproduÃ§Ã£o</span>
+          </article>
+          <article class="card glow-border reveal reveal-d1">
+            <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M8 12h8"/><path d="M12 8v8"/></svg></div>
+            <h3>Controles que somem</h3>
+            <p>Os controles aparecem sÃ³ quando o mouse se mexe e saem da frente quando vocÃª estÃ¡ assistindo Ã¢â‚¬â€ inclusive em tela cheia.</p>
+            <span class="tag">foco no vÃ­deo</span>
+          </article>
+          <article class="card glow-border reveal reveal-d2">
+            <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M4 12h10M4 17h7"/><path d="M17 14l2 2 3-4"/></svg></div>
+            <h3>Detalhes Ãºteis</h3>
+            <p>Loop, FPS em visor digital, informaÃ§Ãµes do arquivo, resoluÃ§Ã£o de decodificaÃ§Ã£o, always-on-top e atalhos de teclado.</p>
+            <span class="tag">feito para o dia a dia</span>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="tela" style="padding-top:24px">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <span class="kicker">A interface</span>
+          <h2>Limpa, escura e direta.</h2>
+          <p>Abra um arquivo e assista. A interface fica discreta, com os controles por perto quando vocÃª precisa.</p>
+        </div>
+        <div class="showcase reveal">
+          <div class="showcase-frame glow-border">
+            <img src="assets/screenshot-main.png" alt="Tela principal do VidPlayer em tema escuro com botÃ£o para abrir vÃ­deo" width="1320" height="780" loading="lazy" decoding="async">
+          </div>
+          <div class="showcase-caption">
+            <span><strong>Tela principal</strong> Ã¢â‚¬â€ abra um vÃ­deo, arraste um arquivo ou monte uma playlist.</span>
+            <span>Windows 10/11 Â· tema escuro</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="formatos" style="padding-top:24px">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <span class="kicker">Formatos</span>
+          <h2>Compatibilidade de verdade, via FFmpeg.</h2>
+          <p>O VidPlayer usa o FFmpeg para decodificar vÃ­deo e Ã¡udio, entÃ£o a compatibilidade acompanha o que o FFmpeg do seu sistema suporta.</p>
+          <div class="formats reveal reveal-d1" aria-label="Exemplos de formatos">
+            <span class="pill">MP4</span><span class="pill">MKV</span><span class="pill">WebM</span><span class="pill">AVI</span><span class="pill">MOV</span><span class="pill">MPEG-TS</span><span class="pill">FLV</span><span class="pill">WMV</span><span class="pill">GIF</span><span class="pill">MP3</span><span class="pill">FLAC</span><span class="pill">AAC / M4A</span><span class="pill">Opus / OGG</span><span class="pill">WAV</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="download" style="padding-top:24px">
+      <div class="wrap">
+        <div class="cta-box glow-border reveal">
+          <div>
+            <span class="kicker">Download</span>
+            <h2>Baixe o VidPlayer</h2>
+            <p>Um player de vÃ­deo leve, rÃ¡pido e gratuito para Windows. Baixe a versÃ£o mais recente e abra qualquer vÃ­deo sem dor de cabeÃ§a.</p>
+            <div class="cta-actions">
+              <a class="btn btn-primary glow-border" href="https://github.com/EduardoSpek/VidPlayer/releases/download/v0.1.0/VidPlayer.exe" target="_blank" rel="noopener">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3v12"/><path d="M7 11l5 5 5-5"/><path d="M5 19h14"/></svg>
+                Baixar a Ãºltima versÃ£o
+              </a>
+              <a class="btn btn-ghost glow-border" href="https://github.com/EduardoSpek/VidPlayer" target="_blank" rel="noopener">Ver cÃ³digo-fonte</a>
+            </div>
+          </div>
+          <div>
+            <ul class="reqs" aria-label="Requisitos">
+              <li><span class="check">Ã¢Å“â€œ</span><span><strong>Windows 10 ou 11</strong><small>Sistema operacional suportado (x64)</small></span></li>
+              <li><span class="check">Ã¢Å“â€œ</span><span><strong>FFmpeg no sistema</strong><small>No PATH ou ao lado do VidPlayer.exe</small></span></li>
+              <li><span class="check">Ã¢Å“â€œ</span><span><strong>Gratuito e cÃ³digo aberto</strong><small>LicenÃ§a MIT, feito em Rust</small></span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <div class="foot">
+        <div class="foot-brand">
+          <span class="brand-mark" aria-hidden="true" style="width:34px;height:34px"><img src="assets/icon_vidplayer.png" alt="" style="width:100%;height:100%;object-fit:cover"></span>
+          <div>
+            <strong>VidPlayer</strong>
+            <div>Player de vÃ­deo leve para Windows.</div>
+          </div>
+        </div>
+        <div class="foot-links">
+          <a href="#recursos">Recursos</a>
+          <a href="#tela">A tela</a>
+          <a href="#formatos">Formatos</a>
+          <a href="https://github.com/EduardoSpek/VidPlayer/releases/download/v0.1.0/VidPlayer.exe" target="_blank" rel="noopener">Download</a>
+          <a href="https://github.com/EduardoSpek/VidPlayer" target="_blank" rel="noopener">GitHub</a>
+        </div>
+      </div>
+      <div class="credits">
+        Desenvolvido por <strong>Eduardo Spek</strong> Â· <a href="https://www.instagram.com/eduardospek" target="_blank" rel="noopener">@eduardospek</a>
+        <span style="color:#5f6a7a"> Â· </span>
+        CÃ³digo aberto sob licenÃ§a MIT.
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    // Scroll progress
+    const progressEl = document.getElementById('scrollProgress');
+    const updateProgress = () => {
+      const h = document.documentElement;
+      const max = h.scrollHeight - h.clientHeight;
+      progressEl.style.width = (max > 0 ? (h.scrollTop / max) * 100 : 0) + '%';
+    };
+    window.addEventListener('scroll', updateProgress, {passive:true});
+    updateProgress();
+
+    // Scroll reveal
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach(e => { if(e.isIntersecting){ e.target.classList.add('visible'); io.unobserve(e.target); } });
+    }, {threshold: 0.1, rootMargin: '0px 0px -40px 0px'});
+    document.querySelectorAll('.reveal').forEach(el => io.observe(el));
+
+    // Ambient glows (random drift)
+    (function(){
+      const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const glows = Array.from(document.querySelectorAll('.ambient .glow'));
+      if (!glows.length) return;
+      function move(glow, animate){
+        const vw = Math.max(window.innerWidth, 320);
+        const vh = Math.max(window.innerHeight, 320);
+        const w = glow.offsetWidth || 600;
+        const h = glow.offsetHeight || 400;
+        const x = Math.random() * (vw + w * 0.8) - w * 0.6;
+        const y = Math.random() * (vh + h * 0.8) - h * 0.6;
+        const s = 0.7 + Math.random() * 0.9;
+        const dur = (reduce ? (8 + Math.random() * 6) : (3.8 + Math.random() * 3.6)).toFixed(2);
+        if (animate) {
+          glow.style.transition = 'transform ' + dur + 's cubic-bezier(.45,0,.55,1)';
+        }
+        glow.style.transform = 'translate(' + x.toFixed(0) + 'px,' + y.toFixed(0) + 'px) scale(' + s.toFixed(2) + ')';
+      }
+      glows.forEach((g, i) => {
+        // posiÃ§Ã£o inicial aleatÃ³ria (sem animaÃ§Ã£o)
+        g.style.transition = 'none';
+        move(g, false);
+        void g.offsetWidth;
+        const schedule = () => {
+          move(g, true);
+          const next = (reduce ? (7000 + Math.random() * 5000) : (2600 + Math.random() * 2600));
+          setTimeout(schedule, next);
+        };
+        setTimeout(schedule, 120 + i * 220);
+      });
+      window.addEventListener('resize', () => { glows.forEach((g) => move(g, false)); }, {passive:true});
+    })();
+    // Counter animation (supports numeric targets)
+    (function(){
+      const counters = document.querySelectorAll('.counter[data-target]');
+      const counterIO = new IntersectionObserver((entries) => {
+        entries.forEach(e => {
+          if(!e.isIntersecting) return;
+          const el = e.target; if(el.dataset.done) return; el.dataset.done='1';
+          const raw = el.dataset.target;
+          const target = parseInt(raw, 10);
+          if (isNaN(target) || raw === '') return;
+          const duration = 900; const start = performance.now();
+          const tick = (now) => {
+            const p = Math.min(1, (now-start)/duration);
+            const eased = 1 - Math.pow(1-p, 3);
+            el.textContent = Math.round(eased*target);
+            if(p < 1) requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick); counterIO.unobserve(el);
+        });
+      }, {threshold:0.6});
+      counters.forEach(c => counterIO.observe(c));
+    })();
+  </script>
+</body>
+</html>

@@ -1,9 +1,9 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="VidPlayer - player de vÃ­deos leve para Windows. Reproduz qualquer formato com FFmpeg, sincronizaÃ§Ã£o A/V real e interface escura.">
+  <meta name="description" content="VidPlayer - player de vídeos leve para Windows. Reproduz qualquer formato com FFmpeg, sincronização A/V real e interface escura.">
   <meta name="theme-color" content="#090b0f">
   <link rel="icon" href="assets/VidPlayer.ico">
   <title>VidPlayer - Download</title>
@@ -47,7 +47,7 @@
 
     .scroll-progress{position:fixed;top:0;left:0;height:3px;width:0%;background:linear-gradient(90deg,var(--accent),#b6e6ff);z-index:200;box-shadow:0 0 14px rgba(86,190,255,.8);transition:width .08s linear}
 
-    .nav{position:sticky;top:0;z-index:100;backdrop-filter:blur(14px);background:rgba(9,11,15,.72);border-bottom:1px solid rgba(36,41,52,.8)}
+    .nav{position:sticky;top:0;z-index:100;backdrop-filter:blur(14px);background:rgba(9,11,15,.72);border-botãom:1px solid rgba(36,41,52,.8)}
     .nav-inner{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:16px 0}
     .brand{display:flex;align-items:center;gap:12px;font-weight:700;font-size:1.1rem;letter-spacing:.2px}
     .brand-mark{width:40px;height:40px;border-radius:12px;background:linear-gradient(180deg,#1a2230,#121723);border:1px solid var(--border);display:grid;place-items:center;color:var(--accent);box-shadow:0 8px 24px rgba(0,0,0,.28);overflow:hidden}
@@ -98,7 +98,7 @@
 
     .hero{padding:72px 0 28px}
     .hero-grid{display:grid;grid-template-columns:1.05fr .95fr;gap:34px;align-items:center}
-    .eyebrow{display:inline-flex;align-items:center;gap:10px;padding:8px 14px;border-radius:999px;background:rgba(86,190,255,.07);border:1px solid rgba(86,190,255,.28);color:#b9e4ff;font-size:.84rem;font-weight:700;letter-spacing:.2px;margin-bottom:20px}
+    .eyebrow{display:inline-flex;align-items:center;gap:10px;padding:8px 14px;border-radius:999px;background:rgba(86,190,255,.07);border:1px solid rgba(86,190,255,.28);color:#b9e4ff;font-size:.84rem;font-weight:700;letter-spacing:.2px;margin-botãom:20px}
     .eyebrow .dot{width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 5px rgba(86,190,255,.12)}
     h1{margin:0 0 18px;font-size:clamp(2.2rem, 5vw, 4rem);line-height:1.08;letter-spacing:-.8px}
     h1 .accent{color:var(--accent)}
@@ -120,10 +120,10 @@
       background:#0b0f15;
       box-shadow:0 24px 70px rgba(0,0,0,.5), 0 0 0 1px rgba(86,190,255,.08);
       transform:perspective(1200px) rotateY(-4deg) rotateX(2deg);
-      transition:transform .5s ease, box-shadow .5s ease;
+      transition:box-shadow .35s ease, border-color .35s ease;
     }
-    .app-shot:hover{transform:perspective(1200px) rotateY(-1deg) rotateX(1deg) translateY(-4px);box-shadow:0 30px 80px rgba(0,0,0,.55), 0 0 0 1px rgba(86,190,255,.16)}
-    .shot-bar{display:flex;align-items:center;gap:8px;padding:10px 14px;background:#161b23;border-bottom:1px solid #242a35}
+    .app-shot:hover{box-shadow:0 30px 80px rgba(0,0,0,.55), 0 0 0 1px rgba(86,190,255,.18); border-color:rgba(120,170,210,.34)}
+    .shot-bar{display:flex;align-items:center;gap:8px;padding:10px 14px;background:#161b23;border-botãom:1px solid #242a35}
     .shot-dot{width:10px;height:10px;border-radius:50%;background:#3a4450}
     .shot-dot.r{background:#d86a6a}.shot-dot.y{background:#d8bf6a}.shot-dot.g{background:#62c48f}
     .shot-title{margin-left:8px;color:#9aa7b4;font-size:.78rem}
@@ -131,8 +131,8 @@
     .floating{animation:floatY 7.5s ease-in-out infinite}
     @keyframes floatY{0%,100%{transform:translateY(0)}50%{transform:translateY(-14px)}}
 
-    .marquee{padding:22px 0;border-top:1px solid rgba(86,190,255,.12);border-bottom:1px solid rgba(86,190,255,.12);background:rgba(86,190,255,.03);overflow:hidden;position:relative}
-    .marquee::before,.marquee::after{content:'';position:absolute;top:0;bottom:0;width:80px;z-index:2;pointer-events:none}
+    .marquee{padding:22px 0;border-top:1px solid rgba(86,190,255,.12);border-botãom:1px solid rgba(86,190,255,.12);background:rgba(86,190,255,.03);overflow:hidden;position:relative}
+    .marquee::before,.marquee::after{content:'';position:absolute;top:0;botãom:0;width:80px;z-index:2;pointer-events:none}
     .marquee::before{left:0;background:linear-gradient(90deg,var(--bg),transparent)}
     .marquee::after{right:0;background:linear-gradient(270deg,var(--bg),transparent)}
     .marquee-track{display:flex;gap:18px;align-items:center;width:max-content;animation:marquee 32s linear infinite;will-change:transform}
@@ -142,15 +142,15 @@
     @keyframes marquee{0%{transform:translateX(0)}100%{transform:translateX(-50%)}}
 
     .section{padding:84px 0}
-    .section-head{max-width:720px;margin-bottom:40px}
-    .kicker{display:inline-block;color:var(--accent);font-weight:800;font-size:.8rem;letter-spacing:1.2px;text-transform:uppercase;margin-bottom:14px}
+    .section-head{max-width:720px;margin-botãom:40px}
+    .kicker{display:inline-block;color:var(--accent);font-weight:800;font-size:.8rem;letter-spacing:1.2px;text-transform:uppercase;margin-botãom:14px}
     h2{margin:0 0 14px;font-size:clamp(1.8rem,3.6vw,3rem);line-height:1.15;letter-spacing:-.5px}
     .section-head p{margin:0;color:var(--muted);font-size:1.04rem}
 
     .features{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
     .card{background:linear-gradient(180deg, rgba(30,35,45,.95), rgba(18,21,28,.95));border:1px solid var(--border);border-radius:var(--radius);padding:28px;min-height:100%;transition:box-shadow .28s ease, border-color .28s ease}
     .card:hover{box-shadow:0 18px 40px rgba(0,0,0,.28);border-color:#3a4657}
-    .icon{width:46px;height:46px;border-radius:12px;display:grid;place-items:center;background:rgba(86,190,255,.1);color:var(--accent);margin-bottom:18px;border:1px solid rgba(86,190,255,.18)}
+    .icon{width:46px;height:46px;border-radius:12px;display:grid;place-items:center;background:rgba(86,190,255,.1);color:var(--accent);margin-botãom:18px;border:1px solid rgba(86,190,255,.18)}
     .icon svg{width:22px;height:22px}
     .card h3{margin:0 0 10px;font-size:1.1rem}
     .card p{margin:0;color:var(--muted);font-size:.94rem}
@@ -166,7 +166,7 @@
     .pill{padding:8px 14px;border-radius:999px;background:rgba(255,255,255,.04);border:1px solid rgba(244,247,242,.08);color:#cfd8e2;font-size:.84rem;font-weight:600}
 
     .cta-box{display:grid;grid-template-columns:1.2fr .8fr;gap:28px;align-items:center;padding:38px;border-radius:24px;background:linear-gradient(135deg, rgba(86,190,255,.12), rgba(18,21,28,.92) 45%, rgba(120,140,255,.08));border:1px solid rgba(86,190,255,.22);box-shadow:0 20px 60px rgba(0,0,0,.25)}
-    .cta-box h2{margin-bottom:10px}
+    .cta-box h2{margin-botãom:10px}
     .cta-box p{margin:0;color:var(--muted);max-width:640px}
     .cta-actions{display:flex;flex-wrap:wrap;gap:14px;margin-top:24px}
     .reqs{list-style:none;padding:0;margin:0;display:grid;gap:12px}
@@ -177,7 +177,7 @@
     footer{padding:34px 0 54px;border-top:1px solid rgba(36,41,52,.9);color:var(--muted)}
     .foot{display:flex;flex-wrap:wrap;gap:18px 28px;justify-content:space-between;align-items:flex-start}
     .foot-brand{display:flex;gap:12px;align-items:flex-start}
-    .foot-brand strong{display:block;color:var(--ink);margin-bottom:4px}
+    .foot-brand strong{display:block;color:var(--ink);margin-botãom:4px}
     .foot-links{display:flex;flex-wrap:wrap;gap:10px 20px}
     .foot-links a{color:var(--muted);transition:color .25s}
     .foot-links a:hover{color:var(--ink)}
@@ -224,11 +224,11 @@
 
   <header class="nav">
     <div class="wrap nav-inner">
-      <a class="brand" href="#top" aria-label="VidPlayer inÃ­cio">
+      <a class="brand" href="#top" aria-label="VidPlayer início">
         <span class="brand-mark" aria-hidden="true"><img src="assets/icon_vidplayer.png" alt=""></span>
         <span>VidPlayer</span>
       </a>
-      <nav class="nav-links" aria-label="NavegaÃ§Ã£o">
+      <nav class="nav-links" aria-label="Navegação">
         <a href="#recursos">Recursos</a>
         <a href="#tela">A tela</a>
         <a href="#formatos">Formatos</a>
@@ -247,9 +247,9 @@
     <section class="hero">
       <div class="wrap hero-grid">
         <div class="hero-copy">
-          <div class="eyebrow reveal"><span class="dot"></span>Player de vÃ­deo leve para Windows</div>
-          <h1 class="reveal reveal-d1">Seus vÃ­deos.<br><span class="accent">Sem complicaÃ§Ã£o.</span></h1>
-          <p class="lead reveal reveal-d2">O VidPlayer reproduz praticamente qualquer formato com FFmpeg, sincronizaÃ§Ã£o real de Ã¡udio e vÃ­deo e uma interface escura que deixa o vÃ­deo em primeiro lugar.</p>
+          <div class="eyebrow reveal"><span class="dot"></span>Player de vídeo leve para Windows</div>
+          <h1 class="reveal reveal-d1">Seus vídeos.<br><span class="accent">Sem complicação.</span></h1>
+          <p class="lead reveal reveal-d2">O VidPlayer reproduz praticamente qualquer formato com FFmpeg, sincronização real de áudio e vídeo e uma interface escura que deixa o vídeo em primeiro lugar.</p>
           <div class="hero-actions reveal reveal-d3">
             <a class="btn btn-primary glow-border" href="https://github.com/EduardoSpek/VidPlayer/releases/download/v0.1.0/VidPlayer.exe" target="_blank" rel="noopener">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3v12"/><path d="M7 11l5 5 5-5"/><path d="M5 19h14"/></svg>
@@ -261,9 +261,9 @@
             </a>
           </div>
           <div class="meta reveal reveal-d3">
-            <span><span class="ok">Ã¢â€”Â</span> Windows 10/11</span>
-            <span><span class="ok">Ã¢â€”Â</span> Feito em Rust</span>
-            <span><span class="ok">Ã¢â€”Â</span> CÃ³digo aberto (MIT)</span>
+            <span><span class="ok">&#10003;</span> Windows 10/11</span>
+            <span><span class="ok">&#10003;</span> Feito em Rust</span>
+            <span><span class="ok">&#10003;</span> Código aberto (MIT)</span>
           </div>
           <div class="stats reveal reveal-d3">
             <div class="stat">
@@ -272,11 +272,11 @@
             </div>
             <div class="stat">
               <div class="num">A<em>/</em>V</div>
-              <div class="label">sincronizaÃ§Ã£o real por PTS</div>
+              <div class="label">sincronização real por PTS</div>
             </div>
             <div class="stat">
               <div class="num">GPU<em>+</em></div>
-              <div class="label">aceleraÃ§Ã£o por hardware</div>
+              <div class="label">aceleração por hardware</div>
             </div>
           </div>
         </div>
@@ -286,9 +286,9 @@
           <div class="app-shot floating glow-border always-on">
             <div class="shot-bar">
               <span class="shot-dot r"></span><span class="shot-dot y"></span><span class="shot-dot g"></span>
-              <span class="shot-title">VidPlayer Ã¢â‚¬â€ tela principal</span>
+              <span class="shot-title">VidPlayer — tela principal</span>
             </div>
-            <img src="assets/screenshot-main.png" alt="Tela principal do VidPlayer com o logotipo, botÃ£o Abrir vÃ­deo e Ã¡rea de reproduÃ§Ã£o" width="1320" height="780" loading="eager" decoding="async">
+            <img src="assets/screenshot-main.png" alt="Tela principal do VidPlayer com o logotipo, botão Abrir vídeo e área de reprodução" width="1320" height="780" loading="eager" decoding="async">
           </div>
         </div>
       </div>
@@ -296,22 +296,22 @@
 
     <div class="marquee" aria-hidden="true">
       <div class="marquee-track">
-        <span class="marquee-item"><span class="star">Ã¢Å“Â¦</span>MP4 MKV WebM AVI MOV</span>
-        <span class="marquee-item"><span class="star">Ã¢Å“Â¦</span>SincronizaÃ§Ã£o A/V real</span>
-        <span class="marquee-item"><span class="star">Ã¢Å“Â¦</span>AceleraÃ§Ã£o por hardware</span>
-        <span class="marquee-item"><span class="star">Ã¢Å“Â¦</span>Playlist lateral</span>
-        <span class="marquee-item"><span class="star">Ã¢Å“Â¦</span>Tela cheia</span>
-        <span class="marquee-item"><span class="star">Ã¢Å“Â¦</span>Loop e FPS</span>
-        <span class="marquee-item"><span class="star">Ã¢Å“Â¦</span>Arrastar e soltar</span>
-        <span class="marquee-item"><span class="star">Ã¢Å“Â¦</span>Leve e rÃ¡pido</span>
-        <span class="marquee-item"><span class="star">Ã¢Å“Â¦</span>MP4 MKV WebM AVI MOV</span>
-        <span class="marquee-item"><span class="star">Ã¢Å“Â¦</span>SincronizaÃ§Ã£o A/V real</span>
-        <span class="marquee-item"><span class="star">Ã¢Å“Â¦</span>AceleraÃ§Ã£o por hardware</span>
-        <span class="marquee-item"><span class="star">Ã¢Å“Â¦</span>Playlist lateral</span>
-        <span class="marquee-item"><span class="star">Ã¢Å“Â¦</span>Tela cheia</span>
-        <span class="marquee-item"><span class="star">Ã¢Å“Â¦</span>Loop e FPS</span>
-        <span class="marquee-item"><span class="star">Ã¢Å“Â¦</span>Arrastar e soltar</span>
-        <span class="marquee-item"><span class="star">Ã¢Å“Â¦</span>Leve e rÃ¡pido</span>
+        <span class="marquee-item"><span class="star">&#9670;</span>MP4 MKV WebM AVI MOV</span>
+        <span class="marquee-item"><span class="star">&#9670;</span>Sincronização A/V real</span>
+        <span class="marquee-item"><span class="star">&#9670;</span>Aceleração por hardware</span>
+        <span class="marquee-item"><span class="star">&#9670;</span>Playlist lateral</span>
+        <span class="marquee-item"><span class="star">&#9670;</span>Tela cheia</span>
+        <span class="marquee-item"><span class="star">&#9670;</span>Loop e FPS</span>
+        <span class="marquee-item"><span class="star">&#9670;</span>Arrastar e soltar</span>
+        <span class="marquee-item"><span class="star">&#9670;</span>Leve e rápido</span>
+        <span class="marquee-item"><span class="star">&#9670;</span>MP4 MKV WebM AVI MOV</span>
+        <span class="marquee-item"><span class="star">&#9670;</span>Sincronização A/V real</span>
+        <span class="marquee-item"><span class="star">&#9670;</span>Aceleração por hardware</span>
+        <span class="marquee-item"><span class="star">&#9670;</span>Playlist lateral</span>
+        <span class="marquee-item"><span class="star">&#9670;</span>Tela cheia</span>
+        <span class="marquee-item"><span class="star">&#9670;</span>Loop e FPS</span>
+        <span class="marquee-item"><span class="star">&#9670;</span>Arrastar e soltar</span>
+        <span class="marquee-item"><span class="star">&#9670;</span>Leve e rápido</span>
       </div>
     </div>
 
@@ -320,43 +320,43 @@
         <div class="section-head reveal">
           <span class="kicker">Recursos</span>
           <h2>Leve por fora. Completo por dentro.</h2>
-          <p>O VidPlayer foi feito para abrir rÃ¡pido, tocar liso e nÃ£o atrapalhar Ã¢â‚¬â€ com os controles que importam na hora de assistir.</p>
+          <p>O VidPlayer foi feito para abrir rápido, tocar liso e não atrapalhar — com os controles que importam na hora de assistir.</p>
         </div>
         <div class="features">
           <article class="card glow-border reveal">
             <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5h16v11H4z"/><path d="M8 19h8"/><path d="M9 9l5 2.5-5 2.5z" fill="currentColor" stroke="none"/></svg></div>
             <h3>Toca praticamente tudo</h3>
-            <p>MP4, MKV, WebM, AVI, MOV, TS, FLV, GIF e Ã¡udio. Se o FFmpeg abre, o VidPlayer reproduz.</p>
+            <p>MP4, MKV, WebM, AVI, MOV, TS, FLV, GIF e áudio. Se o FFmpeg abre, o VidPlayer reproduz.</p>
             <span class="tag">qualquer formato</span>
           </article>
           <article class="card glow-border reveal reveal-d1">
             <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 10v4"/><path d="M7 7v10"/><path d="M12 4v16"/><path d="M17 7v10"/><path d="M21 10v4"/></svg></div>
-            <h3>Ãudio e vÃ­deo no tempo certo</h3>
-            <p>O Ã¡udio WASAPI Ã© o relÃ³gio mestre e o vÃ­deo segue o PTS Ã¢â‚¬â€ sem drift acumulado durante a reproduÃ§Ã£o.</p>
+            <h3>Áudio e vídeo no tempo certo</h3>
+            <p>O áudio WASAPI é o relógio mestre e o vídeo segue o PTS — sem drift acumulado durante a reprodução.</p>
             <span class="tag">sync A/V real</span>
           </article>
           <article class="card glow-border reveal reveal-d2">
             <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M13 3L4 14h7l-1 7 9-11h-7z"/></svg></div>
-            <h3>RÃ¡pido e eficiente</h3>
-            <p>AceleraÃ§Ã£o por hardware (d3d11va/dxva2) quando disponÃ­vel, filas limitadas e uso de CPU/memÃ³ria previsÃ­vel.</p>
+            <h3>Rápido e eficiente</h3>
+            <p>Aceleração por hardware (d3d11va/dxva2) quando disponível, filas limitadas e uso de CPU/memória previsível.</p>
             <span class="tag">GPU + backpressure</span>
           </article>
           <article class="card glow-border reveal">
             <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h10v12H4z"/><path d="M17 8h3v8h-3z"/><path d="M14 10l3 2-3 2z"/></svg></div>
             <h3>Playlist lateral</h3>
-            <p>Monte uma lista com pastas ou arquivos, navegue por Anterior/PrÃ³ximo e avance automaticamente ao terminar.</p>
-            <span class="tag">fila de reproduÃ§Ã£o</span>
+            <p>Monte uma lista com pastas ou arquivos, navegue por Anterior/Próximo e avance automaticamente ao terminar.</p>
+            <span class="tag">fila de reprodução</span>
           </article>
           <article class="card glow-border reveal reveal-d1">
             <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M8 12h8"/><path d="M12 8v8"/></svg></div>
             <h3>Controles que somem</h3>
-            <p>Os controles aparecem sÃ³ quando o mouse se mexe e saem da frente quando vocÃª estÃ¡ assistindo Ã¢â‚¬â€ inclusive em tela cheia.</p>
-            <span class="tag">foco no vÃ­deo</span>
+            <p>Os controles aparecem só quando o mouse se mexe e saem da frente quando você está assistindo — inclusive em tela cheia.</p>
+            <span class="tag">foco no vídeo</span>
           </article>
           <article class="card glow-border reveal reveal-d2">
             <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M4 12h10M4 17h7"/><path d="M17 14l2 2 3-4"/></svg></div>
-            <h3>Detalhes Ãºteis</h3>
-            <p>Loop, FPS em visor digital, informaÃ§Ãµes do arquivo, resoluÃ§Ã£o de decodificaÃ§Ã£o, always-on-top e atalhos de teclado.</p>
+            <h3>Detalhes úteis</h3>
+            <p>Loop, FPS em visor digital, informações do arquivo, resolução de decodificação, always-on-top e atalhos de teclado.</p>
             <span class="tag">feito para o dia a dia</span>
           </article>
         </div>
@@ -368,15 +368,15 @@
         <div class="section-head reveal">
           <span class="kicker">A interface</span>
           <h2>Limpa, escura e direta.</h2>
-          <p>Abra um arquivo e assista. A interface fica discreta, com os controles por perto quando vocÃª precisa.</p>
+          <p>Abra um arquivo e assista. A interface fica discreta, com os controles por perto quando você precisa.</p>
         </div>
         <div class="showcase reveal">
           <div class="showcase-frame glow-border">
-            <img src="assets/screenshot-main.png" alt="Tela principal do VidPlayer em tema escuro com botÃ£o para abrir vÃ­deo" width="1320" height="780" loading="lazy" decoding="async">
+            <img src="assets/screenshot-main.png" alt="Tela principal do VidPlayer em tema escuro com botão para abrir vídeo" width="1320" height="780" loading="lazy" decoding="async">
           </div>
           <div class="showcase-caption">
-            <span><strong>Tela principal</strong> Ã¢â‚¬â€ abra um vÃ­deo, arraste um arquivo ou monte uma playlist.</span>
-            <span>Windows 10/11 Â· tema escuro</span>
+            <span><strong>Tela principal</strong> — abra um vídeo, arraste um arquivo ou monte uma playlist.</span>
+            <span>Windows 10/11 · tema escuro</span>
           </div>
         </div>
       </div>
@@ -387,7 +387,7 @@
         <div class="section-head reveal">
           <span class="kicker">Formatos</span>
           <h2>Compatibilidade de verdade, via FFmpeg.</h2>
-          <p>O VidPlayer usa o FFmpeg para decodificar vÃ­deo e Ã¡udio, entÃ£o a compatibilidade acompanha o que o FFmpeg do seu sistema suporta.</p>
+          <p>O VidPlayer usa o FFmpeg para decodificar vídeo e áudio, então a compatibilidade acompanha o que o FFmpeg do seu sistema suporta.</p>
           <div class="formats reveal reveal-d1" aria-label="Exemplos de formatos">
             <span class="pill">MP4</span><span class="pill">MKV</span><span class="pill">WebM</span><span class="pill">AVI</span><span class="pill">MOV</span><span class="pill">MPEG-TS</span><span class="pill">FLV</span><span class="pill">WMV</span><span class="pill">GIF</span><span class="pill">MP3</span><span class="pill">FLAC</span><span class="pill">AAC / M4A</span><span class="pill">Opus / OGG</span><span class="pill">WAV</span>
           </div>
@@ -401,20 +401,20 @@
           <div>
             <span class="kicker">Download</span>
             <h2>Baixe o VidPlayer</h2>
-            <p>Um player de vÃ­deo leve, rÃ¡pido e gratuito para Windows. Baixe a versÃ£o mais recente e abra qualquer vÃ­deo sem dor de cabeÃ§a.</p>
+            <p>Um player de vídeo leve, rápido e gratuito para Windows. Baixe a versão mais recente e abra qualquer vídeo sem dor de cabeça.</p>
             <div class="cta-actions">
               <a class="btn btn-primary glow-border" href="https://github.com/EduardoSpek/VidPlayer/releases/download/v0.1.0/VidPlayer.exe" target="_blank" rel="noopener">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3v12"/><path d="M7 11l5 5 5-5"/><path d="M5 19h14"/></svg>
-                Baixar a Ãºltima versÃ£o
+                Baixar a última versão
               </a>
-              <a class="btn btn-ghost glow-border" href="https://github.com/EduardoSpek/VidPlayer" target="_blank" rel="noopener">Ver cÃ³digo-fonte</a>
+              <a class="btn btn-ghost glow-border" href="https://github.com/EduardoSpek/VidPlayer" target="_blank" rel="noopener">Ver código-fonte</a>
             </div>
           </div>
           <div>
             <ul class="reqs" aria-label="Requisitos">
-              <li><span class="check">Ã¢Å“â€œ</span><span><strong>Windows 10 ou 11</strong><small>Sistema operacional suportado (x64)</small></span></li>
-              <li><span class="check">Ã¢Å“â€œ</span><span><strong>FFmpeg no sistema</strong><small>No PATH ou ao lado do VidPlayer.exe</small></span></li>
-              <li><span class="check">Ã¢Å“â€œ</span><span><strong>Gratuito e cÃ³digo aberto</strong><small>LicenÃ§a MIT, feito em Rust</small></span></li>
+              <li><span class="check">&#10003;</span><span><strong>Windows 10 ou 11</strong><small>Sistema operacional suportado (x64)</small></span></li>
+              <li><span class="check">&#10003;</span><span><strong>FFmpeg no sistema</strong><small>No PATH ou ao lado do VidPlayer.exe</small></span></li>
+              <li><span class="check">&#10003;</span><span><strong>Gratuito e código aberto</strong><small>Licença MIT, feito em Rust</small></span></li>
             </ul>
           </div>
         </div>
@@ -429,7 +429,7 @@
           <span class="brand-mark" aria-hidden="true" style="width:34px;height:34px"><img src="assets/icon_vidplayer.png" alt="" style="width:100%;height:100%;object-fit:cover"></span>
           <div>
             <strong>VidPlayer</strong>
-            <div>Player de vÃ­deo leve para Windows.</div>
+            <div>Player de vídeo leve para Windows.</div>
           </div>
         </div>
         <div class="foot-links">
@@ -441,9 +441,9 @@
         </div>
       </div>
       <div class="credits">
-        Desenvolvido por <strong>Eduardo Spek</strong> Â· <a href="https://www.instagram.com/eduardospek" target="_blank" rel="noopener">@eduardospek</a>
-        <span style="color:#5f6a7a"> Â· </span>
-        CÃ³digo aberto sob licenÃ§a MIT.
+        Desenvolvido por <strong>Eduardo Spek</strong> · <a href="https://www.instagram.com/eduardospek" target="_blank" rel="noopener">@eduardospek</a>
+        <span style="color:#5f6a7a"> · </span>
+        Código aberto sob licença MIT.
       </div>
     </div>
   </footer>
@@ -485,7 +485,7 @@
         glow.style.transform = 'translate(' + x.toFixed(0) + 'px,' + y.toFixed(0) + 'px) scale(' + s.toFixed(2) + ')';
       }
       glows.forEach((g, i) => {
-        // posiÃ§Ã£o inicial aleatÃ³ria (sem animaÃ§Ã£o)
+        // posição inicial aleatória (sem animação)
         g.style.transition = 'none';
         move(g, false);
         void g.offsetWidth;
